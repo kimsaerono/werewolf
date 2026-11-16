@@ -199,7 +199,7 @@ let lastBeep = 99
 const SPEECH_SECONDS = computed(() => (state.jingHui ? 35 : 30))
 const speechOrderHint = computed(() => {
   if (state.jingHui) return `警长 ${jingHuiLabel.value} 左右侧发言`
-  return "无警长：死左 / 死右发言（可抽随机数）"
+  return "无警长：死左 / 死右发言（天亮自动抽号）"
 })
 function startSpeech() {
   speechRunning.value = true
@@ -240,6 +240,12 @@ function rollRand() {
 /** 发言随机号回到「未抽」初始状态（每次天亮 / 回退 / 开局都调用） */
 function resetSpeechRand() {
   randNo.value = null
+}
+/** 保底确保随机号有效：无警长时，为空或已指向出局玩家则自动重抽 */
+function ensureSpeechRand() {
+  if (state.jingHui || state.finished) return
+  const aliveNos = state.players.filter((p) => p.alive).map((p) => p.no)
+  if (randNo.value == null || !aliveNos.includes(randNo.value)) rollRand()
 }
 /** 抽中的号对应的存活玩家（用于展示名字） */
 const randPlayer = computed(() => {
@@ -876,6 +882,7 @@ watch(currentStep, (key) => {
   if (key === "jinghui") {
     jinghuiPk.value = false
   }
+  if (key === "speech") ensureSpeechRand()
 })
 
 function playVoice(id: string) {
@@ -1543,7 +1550,9 @@ function doDawn() {
   const err = actions.dawnSettle()
   dawnLogSnapshot.value = state.globalLog.length
   if (err) return message.error(err)
-  resetSpeechRand()
+  // 天亮自动抽发言号（无警长时生效）；有警长则清空，避免残留
+  if (state.jingHui) resetSpeechRand()
+  else rollRand()
   const after = aliveList.value.map((p) => p.name)
   lastDawnDeaths.value = before.filter((n) => !after.includes(n))
   const dawnDeaths = lastDawnDeaths.value
@@ -2253,13 +2262,13 @@ defineExpose({ openVoiceDrawer: () => (voiceDrawer.value = true) })
             </div>
 
             <div v-if="!state.jingHui" class="speech-rand-box">
-              <div class="speech-rand-title">🎲 无警长 · 随机发言顺序</div>
+              <div class="speech-rand-title">🎲 无警长 · 随机发言顺序（已自动抽号）</div>
               <div v-if="randNo" class="speech-rand-result">
                 <span class="speech-rand-num">{{ randNo }}</span>
                 <span class="speech-rand-hint">号先发言<template v-if="randPlayer">（{{ randPlayer.name }}）</template></span>
               </div>
-              <div v-else class="speech-rand-hint">抽号决定先后</div>
-              <a-button type="dashed" size="default" block @click="rollRand">{{ randNo ? "重新抽号" : "抽随机号" }}</a-button>
+              <div v-else class="speech-rand-hint">暂无可抽号玩家</div>
+              <a-button type="dashed" size="default" block @click="rollRand">重新抽号</a-button>
             </div>
           </div>
 
