@@ -151,8 +151,9 @@ function onTabChange(key: string) {
         </a-tooltip>
         <SyncSettings v-if="leftActionsOpen && !state.simMode" key="sync" />
         <SeatDisplaySettings v-if="leftActionsOpen" key="seatDisplay" />
-        <ThemeSettings v-if="leftActionsOpen" hide-fab :open="themeDrawerOpen" @update:open="themeDrawerOpen = $event" key="theme" />
       </TransitionGroup>
+      <!-- 主题抽屉：常驻挂载，不受左侧面板开合影响（否则点击按钮关面板会把它一起卸载） -->
+      <ThemeSettings hide-fab :open="themeDrawerOpen" @update:open="themeDrawerOpen = $event" />
       <!-- 左下悬浮：固定在底部的 toggle -->
       <a-button class="fab fab-toggle left-toggle" shape="circle" size="large" @click="leftActionsOpen = !leftActionsOpen">⚙️</a-button>
 

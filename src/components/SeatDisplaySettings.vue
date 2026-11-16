@@ -1,25 +1,27 @@
 <script setup lang="ts">
-import { ref } from "vue"
+import { computed } from "vue"
 import { useSeatDisplay } from "@/composables/useSeatDisplay"
 
-const open = ref(false)
 const { alwaysOpen, setAlwaysOpen } = useSeatDisplay()
+
+const tip = computed(() => (alwaysOpen.value ? "座位常显：开（点击关闭）" : "座位常显：关（点击开启）"))
+
+function toggle() {
+  setAlwaysOpen(!alwaysOpen.value)
+}
 </script>
 
 <template>
-  <a-tooltip title="座位显示设置" placement="right">
-    <a-button class="fab" type="default" shape="circle" size="large" @click="open = true">📌</a-button>
+  <a-tooltip :title="tip" placement="right">
+    <a-button
+      class="fab"
+      :class="{ 'is-on': alwaysOpen }"
+      type="default"
+      shape="circle"
+      size="large"
+      @click="toggle"
+    >{{ alwaysOpen ? "📍" : "📌" }}</a-button>
   </a-tooltip>
-
-  <a-drawer v-model:open="open" title="🎛️ 座位显示" placement="right" width="360">
-    <div class="seat-display-row">
-      <div>
-        <div class="seat-display-title">左右座位常显</div>
-        <div class="small" style="color: #999">开启后两列座位一直完整显示；关闭则保持自动收起</div>
-      </div>
-      <a-switch :checked="alwaysOpen" @change="setAlwaysOpen(!!$event)" />
-    </div>
-  </a-drawer>
 </template>
 
 <style scoped>
@@ -32,17 +34,11 @@ const { alwaysOpen, setAlwaysOpen } = useSeatDisplay()
   align-items: center;
   justify-content: center;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
 }
-.seat-display-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
-}
-.seat-display-title {
-  color: #eee;
-  font-weight: 600;
-  margin-bottom: 4px;
+.fab.is-on {
+  background: linear-gradient(135deg, #3a2c08 0%, #241c05 100%) !important;
+  border: 2px solid #d4a017 !important;
+  box-shadow: 0 0 0 3px rgba(212, 160, 23, 0.18);
 }
 </style>
