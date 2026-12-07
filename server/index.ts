@@ -194,6 +194,27 @@ async function readSheet(sheetId: string, range = "A1:N5000"): Promise<(string |
   return rows
 }
 
+/** 荣誉次数增量：{ mvp, svp } → Map<昵称, {mvp,svp}>（各 +1 次）；背锅不落排名表 */
+function honorDeltas(honors: { mvp?: string; svp?: string; beiguo?: string }): Map<string, { mvp: number; svp: number }> {
+  const d = new Map<string, { mvp: number; svp: number }>()
+  const add = (name: string | undefined, field: "mvp" | "svp") => {
+    const key = String(name ?? "").trim()
+    if (!key) return
+    const cur = d.get(key) ?? { mvp: 0, svp: 0 }
+    cur[field] += 1
+    d.set(key, cur)
+  }
+  add(honors.mvp, "mvp")
+  add(honors.svp, "svp")
+  return d
+}
+
+/** 荣誉列取整计数（兼容 "-"、空、非法值） */
+function honorCount(v: unknown): number {
+  const n = Math.floor(Number(v))
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
 /** 找最后一行有数据的行号（1 起），空表返回 1 */
 function lastDataRow(rows: (string | number)[][]): number {
   for (let i = rows.length - 1; i >= 0; i--) {
@@ -235,7 +256,7 @@ async function ensureSheetByTitle(
   // 写表头/配置 + 初始化样式（合并、列宽、冻结等）
   const writeHeader = await runLark(["sheets", "+csv-put", "--url", SPREADSHEET_URL, "--sheet-id", sheetId, "--start-cell", "A1", "--csv", headerCsv, "--format", "json"])
   if (!writeHeader.ok) throw new Error(writeHeader.error?.message || `写 tab「${title}」表头失败`)
-  const r = await runLark(["sheets", "+batch-update", "--url", SPREADSHEET_URL, "--operations", JSON.stringify(initOps(sheetId)), "--format", "json"])
+  const r = await runLark(["sheets", "+batch-update", "--url", SPREADSHEET_URL, "--operations", JSON.stringify(initOps(sheetId)), "--yes", "--format", "json"])
   if (!r.ok) throw new Error(r.error?.message || `初始化 tab「${title}」失败`)
   return { sheetId, created: true }
 }
@@ -247,12 +268,14 @@ async function ensureMonthTab(date: string): Promise<string> {
   return r.sheetId
 }
 
-/** 确保「历赛季前三」tab 存在（表头 A1:H1 + 配置标签 I1），返回 sheet_id */
+/** 确保「历赛季前三」tab 存在（表头+配置同一行：A1/B1 表头，Y1 配置标签，Z1 存赛季值），返回 sheet_id */
 async function ensureSeasonsTab(): Promise<string> {
-  const header = archiveHeaderRow().map(csvCell).join(",")
-  const labelCells = new Array<string>(10).fill("")
-  labelCells[8] = csvCell(CONFIG_SEASON_LABEL)
-  const headerCsv = `${header}\n${labelCells.join(",")}`
+  const header = archiveHeaderRow()
+  const cells = new Array<string>(25).fill("")
+  cells[0] = csvCell(header[0])
+  cells[1] = csvCell(header[1])
+  cells[24] = csvCell(CONFIG_SEASON_LABEL)
+  const headerCsv = cells.join(",")
   const r = await ensureSheetByTitle(SEASONS_TAB_TITLE, headerCsv, (sid) => [
     {
       shortcut: "+cells-set-style",
@@ -336,27 +359,34 @@ app.post("/api/sync-feishu", async (c) => {
       cur.score += p.base + p.skill + p.vote
       agg.set(p.name, cur)
     }
-    // 更新已有行（C 总场次 D 胜 E 负 F 胜率 G 总积分）
-    const updates: { row: number; vals: (string | number)[] }[] = []
+    // 更新已有行（C 总场次 D 胜 E 负 F 胜率 G 总积分；H MVP次数 I SVP次数）
+    const hd = honorDeltas(body)
+    const updates: { row: number; vals: (string | number)[]; honor: number[] }[] = []
     for (const [name, a] of agg) {
       const row = nameToRow.get(name)
       if (row && row >= 1 && rankRows[row - 1]) {
         const prev = rankRows[row - 1]
+        const d = hd.get(name) ?? { mvp: 0, svp: 0 }
         const g = Number(prev?.[2] ?? 0) + a.games
         const w = Number(prev?.[3] ?? 0) + a.wins
         const l = Number(prev?.[4] ?? 0) + (a.games - a.wins)
         const s = Number(prev?.[6] ?? 0) + a.score
         const rate = g ? `${((w / g) * 100).toFixed(2)}%` : "0.00%"
-        updates.push({ row, vals: [g, w, l, rate, s] })
+        updates.push({
+          row,
+          vals: [g, w, l, rate, s],
+          honor: [honorCount(prev?.[7]) + d.mvp, honorCount(prev?.[8]) + d.svp],
+        })
       }
     }
     // 追加新玩家（从最后有数据的行之后开始，避免算到 200 行空白区）
     const appends: string[] = []
     for (const [name, a] of agg) {
       if (nameToRow.has(name)) continue
+      const d = hd.get(name) ?? { mvp: 0, svp: 0 }
       const rank = lastDataRow(rankRows) + 1
       const rate = a.games ? `${((a.wins / a.games) * 100).toFixed(2)}%` : "0.00%"
-      appends.push([csvCell(rank), csvCell(name), csvCell(a.games), csvCell(a.wins), csvCell(a.games - a.wins), csvCell(rate), csvCell(a.score), csvCell(0), csvCell(0), csvCell("-"), csvCell("-")].join(","))
+      appends.push([csvCell(rank), csvCell(name), csvCell(a.games), csvCell(a.wins), csvCell(a.games - a.wins), csvCell(rate), csvCell(a.score), csvCell(d.mvp), csvCell(d.svp), csvCell("-"), csvCell("-")].join(","))
     }
     for (const u of updates) {
       const r = await runLark([
@@ -364,6 +394,11 @@ app.post("/api/sync-feishu", async (c) => {
         "--start-cell", `C${u.row}`, "--csv", u.vals.map((v) => csvCell(v)).join(","), "--format", "json",
       ])
       if (!r.ok) throw new Error(r.error?.message || "更新排名失败")
+      const hr = await runLark([
+        "sheets", "+csv-put", "--url", SPREADSHEET_URL, "--sheet-id", RANK_SHEET_ID,
+        "--start-cell", `H${u.row}`, "--csv", u.honor.map((v) => csvCell(v)).join(","), "--format", "json",
+      ])
+      if (!hr.ok) throw new Error(hr.error?.message || "更新荣誉次数失败")
     }
     if (appends.length) {
       const start = lastDataRow(rankRows) + 1
@@ -384,7 +419,7 @@ app.post("/api/sync-feishu", async (c) => {
     if (!writeRow.ok) throw new Error(writeRow.error?.message || "写复盘失败")
     const styleRow = await runLark([
       "sheets", "+batch-update", "--url", SPREADSHEET_URL,
-      "--operations", JSON.stringify(buildGameRowOps(block, monthTabId)), "--format", "json",
+      "--operations", JSON.stringify(buildGameRowOps(block, monthTabId)), "--yes", "--format", "json",
     ])
     if (!styleRow.ok) throw new Error(styleRow.error?.message || "复盘行样式失败")
 
@@ -425,6 +460,19 @@ async function rollbackGame(body: SyncPayload): Promise<{ found: boolean }> {
     const vals = [games, wins, losses, rate, score]
     const r = await runLark(["sheets", "+csv-put", "--url", SPREADSHEET_URL, "--sheet-id", RANK_SHEET_ID, "--start-cell", `C${row}`, "--csv", vals.map(csvCell).join(","), "--format", "json"])
     if (!r.ok) throw new Error(r.error?.message || "扣回排名失败")
+  }
+  // 扣回荣誉次数（H/I），每项下限 0
+  const hd = honorDeltas(body)
+  for (const [name, d] of hd) {
+    const row = nameToRow.get(name)
+    if (!row) continue
+    const prev = rankRows[row - 1] || []
+    const honor = [
+      Math.max(0, honorCount(prev?.[7]) - d.mvp),
+      Math.max(0, honorCount(prev?.[8]) - d.svp),
+    ]
+    const r = await runLark(["sheets", "+csv-put", "--url", SPREADSHEET_URL, "--sheet-id", RANK_SHEET_ID, "--start-cell", `H${row}`, "--csv", honor.map((v) => csvCell(v)).join(","), "--format", "json"])
+    if (!r.ok) throw new Error(r.error?.message || "扣回荣誉次数失败")
   }
   // 法官扣分（只减 G 列）
   if (body.judge?.name && body.judge.score) {

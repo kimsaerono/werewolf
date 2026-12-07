@@ -18,6 +18,13 @@ const svc = require("../deploy/werewolf-sync/server.cjs") as {
     updates: { row: number; vals: (number | string)[] }[]
     missing: string[]
   }
+  deductHonorRows: (
+    rankValues: unknown[][],
+    honors: { mvp?: string; svp?: string; beiguo?: string },
+  ) => {
+    updates: { row: number; vals: number[] }[]
+    missing: string[]
+  }
   deductJudgeRow: (
     rankValues: unknown[][],
     judge: { name: string; score: number } | null,
@@ -81,6 +88,33 @@ describe("deductRankingRows（扣回排名：场次/胜/负/胜率/积分）", (
     const { updates, missing } = svc.deductRankingRows(rank, [{ name: "丙", win: true, score: 3 }])
     expect(updates).toEqual([])
     expect(missing).toEqual(["丙"])
+  })
+})
+
+describe("deductHonorRows（扣回荣誉次数 H/I）", () => {
+  const rank = [
+    [1, "甲", 5, 3, 2, "60.00%", 12, 3, 1, "预言家", "狼王"],
+    [2, "乙", 4, 1, 3, "25.00%", 5, 0, "-", "-", "-"],
+  ]
+
+  it("MVP/SVP 各扣 1，背锅不落排名表", () => {
+    const { updates } = svc.deductHonorRows(rank, { mvp: "甲", svp: "甲", beiguo: "甲" })
+    expect(updates).toEqual([{ row: 2, vals: [2, 0] }])
+  })
+
+  it("下限 0：无计数时不会变负（兼容占位「-」）", () => {
+    const { updates } = svc.deductHonorRows(rank, { mvp: "乙" })
+    expect(updates).toEqual([{ row: 3, vals: [0, 0] }])
+  })
+
+  it("表里没有的玩家进 missing，不产生更新", () => {
+    const { updates, missing } = svc.deductHonorRows(rank, { mvp: "丙" })
+    expect(updates).toEqual([])
+    expect(missing).toEqual(["丙"])
+  })
+
+  it("空荣誉 → 无更新", () => {
+    expect(svc.deductHonorRows(rank, {}).updates).toEqual([])
   })
 })
 

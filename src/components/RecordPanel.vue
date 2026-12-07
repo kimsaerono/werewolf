@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue"
 import { App as AntApp } from "ant-design-vue"
-import { decorateLog, cleanLogLine, isWolfRole, GOD_LIST } from "@/game/logic"
+import { decorateLog, cleanLogLine } from "@/game/logic"
 import { themeRoleShort, themeText } from "@/composables/useTheme"
 import type { Game } from "@/types"
 import type { GameRecord, RecordPatch } from "@/composables/useGame"
 import { getRoleInstance } from "@/game/roles/builtin"
+import { recomputeScoresFromSnapshot, fallbackScores, skillScoreFromDetail, type ScoreSnapshot } from "@/game/record-score"
 
 const { message, modal } = AntApp.useApp()
 
@@ -104,30 +105,30 @@ function openEdit(h: GameRecord) {
   editOpen.value = true
 }
 
-/** 重算逐人本轮分：胜负基础分 + 荣誉规则分（MVP +1，SVP +0.5，背锅侠 -0.5） */
+/**
+ * 重算逐人本轮分：优先用结算时保存的快照复用 recalcScore（与正常同步完全一致，
+ * 含女巫救/石像鬼/狼群存活等技能分）；老记录无快照时回退为「基础分 + 原技能分 + 荣誉分」。
+ */
 function recomputeScores() {
   const h = editing.value
   if (!h) return
-  const winWolf = form.winner.includes("狼人")
-  const winThird = form.winner.includes("第三方")
-  const base: Record<string, number> = {}
-  for (const p of h.players) {
-    const role = getRoleInstance(p.role)
-    const wolf = isWolfRole(p.role)
-    const god = GOD_LIST.includes(p.role)
-    const isCivil = role && role.def.camp === "villager"
-    const isCupid = role && role.def.id === "丘比特"
-    const thirdWin = winThird && (isCupid || (h.lovers || []).includes(p.name))
-    const win = thirdWin ? true : winThird ? false : wolf ? winWolf : !winWolf
-    base[p.name] = win ? (wolf ? 3 : god ? 3 : isCivil ? 2 : 3) : 0
+  const snap: ScoreSnapshot = {
+    players: h.players.map((p) => ({ name: p.name, role: p.role, alive: p.alive, mark: p.mark })),
+    lovers: h.lovers,
+    winningThird: h.winningThird,
+    bombVictory: h.bombVictory,
+    jingHui: h.jingHui,
+    witchSaveUsed: h.witchSaveUsed,
+    witchPoisonUsed: h.witchPoisonUsed,
   }
-  const honorDelta: Record<string, number> = {}
-  if (form.mvp) honorDelta[form.mvp] = (honorDelta[form.mvp] || 0) + 1
-  if (form.svp) honorDelta[form.svp] = (honorDelta[form.svp] || 0) + 0.5
-  if (form.beiguo) honorDelta[form.beiguo] = (honorDelta[form.beiguo] || 0) - 0.5
-  for (const p of h.players) {
-    form.scores[p.name] = Math.round((base[p.name] + (honorDelta[p.name] || 0)) * 10) / 10
+  const hasMarks = h.hasMarkSnapshot ?? h.players.some((p) => p.mark && Object.keys(p.mark).length)
+  if (hasMarks) {
+    form.scores = recomputeScoresFromSnapshot(snap, form.winner, form.mvp, form.svp, form.beiguo)
+    return
   }
+  const skillBy: Record<string, number> = {}
+  for (const p of h.players) skillBy[p.name] = skillScoreFromDetail(p.scoreDetail)
+  form.scores = fallbackScores(snap, form.winner, form.mvp, form.svp, form.beiguo, skillBy)
 }
 
 /** 判断记录时间是否为今天（本地日期），仅当天可修改 */

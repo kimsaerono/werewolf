@@ -9,35 +9,9 @@
  * 前三名单元格内换行：🏆1.姓名 +分\n🥈2.姓名 +分\n🥉3.姓名 +分
  */
 import { fmtScore } from "./recordBlock"
+import { SEASON_DISPLAY_MAP, quarterKeyOf, quarterLabel } from "../src/game/season"
 
-/** 狼人杀 S 赛季命名库（按自然季度 Q3~Q2 循环） */
-export const SEASON_DISPLAY_MAP: Record<string, string> = {
-  "2026-Q3": "S1 初见·月下",
-  "2026-Q4": "S2 迷雾·深林",
-  "2027-Q1": "S3 破晓·刀光",
-  "2027-Q2": "S4 春风·真相",
-  "2027-Q3": "S5 赤月·狼烟",
-  "2027-Q4": "S6 幽梦·剧场",
-  "2028-Q1": "S7 寒夜·守望",
-  "2028-Q2": "S8 曙光·裁决",
-  "2028-Q3": "S9 星河·誓约",
-  "2028-Q4": "S10 终局·传说",
-}
-
-/** 季度 key：YYYY-Qn（空/解析失败返回 ""） */
-export function quarterKeyOf(date: string): string {
-  const d = new Date(date)
-  if (isNaN(d.getTime())) return ""
-  return `${d.getFullYear()}-Q${Math.floor(d.getMonth() / 3) + 1}`
-}
-
-/** 季度展示文案：优先查映射表，无则回退 YYYY年Qn */
-export function quarterLabel(key: string): string {
-  return SEASON_DISPLAY_MAP[key] ?? (() => {
-    const m = key.match(/^(\d{4})-Q([1-4])$/)
-    return m ? `${m[1]}年Q${m[2]}` : key || "-"
-  })()
-}
+export { SEASON_DISPLAY_MAP, quarterKeyOf, quarterLabel }
 
 /** 季比较：a 是否晚于 b（YYYY-Qn） */
 export function quarterLater(a: string, b: string): boolean {
@@ -96,20 +70,19 @@ export function archiveRowFor(rows: (string | number)[][], quarterKey: string, a
   return [quarterLabel(quarterKey), lines || "-"]
 }
 
-/** 赛季清零：保留表头行与 A 排名/B 昵称/H..K 原有值，C 场次 D 胜 E 负 F 胜率 G 积分 归零，数据行排名重排为 1..N
+/** 赛季清零：保留表头行与 A 排名/B 昵称原值，C..I（场次/胜/负/胜率/积分/MVP/SVP）归零，J/K（最佳身份/称号）置 "-"。
+ *  排名重排交给同轮同步后续的 reSortRanking，清零阶段不重编号。
  *  入参为完整行数组（rows[0] 须为表头行，原样保留）。 */
 export function rankResetRows(rows: (string | number)[][]): string[][] {
   const out: string[][] = []
   const cell = (v: unknown) => String(v ?? "")
-  let rank = 0
   rows.forEach((r, i) => {
     if (i === 0) {
       out.push(rows[0].map(cell))
       return
     }
     if (!String(r?.[1] ?? "").trim()) return
-    rank++
-    out.push([String(rank), cell(r[1]), "0", "0", "0", "0%", "0", cell(r[7]), cell(r[8]), cell(r[9]), cell(r[10])])
+    out.push([cell(r[0]), cell(r[1]), "0", "0", "0", "0%", "0", "0", "0", "-", "-"])
   })
   return out
 }

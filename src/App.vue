@@ -8,6 +8,7 @@ import ScorePanel from "@/components/ScorePanel.vue"
 import RecordPanel from "@/components/RecordPanel.vue"
 import RoleHelp from "@/components/RoleHelp.vue"
 import ModeSelectPage from "@/components/ModeSelectPage.vue"
+import SeasonBadge from "@/components/SeasonBadge.vue"
 import SyncSettings from "@/components/SyncSettings.vue"
 import SeatDisplaySettings from "@/components/SeatDisplaySettings.vue"
 import MusicPlayerDrawer from "@/components/MusicPlayerDrawer.vue"
@@ -162,6 +163,7 @@ function onTabChange(key: string) {
         <SettlementPanel v-if="winNotice" :game="game" @done="winNoticeOpen = false" />
       </a-modal>
       <MusicPlayerDrawer :open="musicDrawerOpen" :player="musicPlayer" @close="musicDrawerOpen = false" />
+      <SeasonBadge variant="corner" />
       </template>
 
       <!-- 全局忙碌遮罩：同步飞书等耗时操作时显示 loading.png 动画 -->

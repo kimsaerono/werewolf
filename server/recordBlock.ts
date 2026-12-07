@@ -344,46 +344,58 @@ export function buildRecordOps(block: ReturnType<typeof buildRecordBlock>, sheet
   for (const range of block.mergeRanges) {
     ops.push({ shortcut: "+cells-merge", input: { sheet_id: sheetId, range } })
   }
-  const styleData = [
-    {
-      ranges: [`${sheetId}!A${block.titleRow}:N${block.titleRow}`],
-      style: {
-        backColor: "#1668dc",
-        foreColor: "#ffffff",
-        font: { bold: true, fontSize: "11pt/1.5" },
-        vAlign: 1,
-        borderType: "BOTTOM_BORDER",
-        borderColor: "#0d4a9e",
+  // 标题行：蓝底白字加粗居中 + 底部边框
+  ops.push({
+    shortcut: "+cells-set-style",
+    input: {
+      sheet_id: sheetId,
+      range: `A${block.titleRow}:N${block.titleRow}`,
+      background_color: "#1668dc",
+      font_color: "#ffffff",
+      font_weight: "bold",
+      font_size: 11,
+      vertical_alignment: "middle",
+      border_styles: JSON.stringify({ bottom: { style: "solid", color: "#0d4a9e", weight: "thin" } }),
+    },
+  })
+  // 标题与日志之间的信息列（B 列灰色）
+  if (block.logStartRow - 1 >= block.titleRow + 1) {
+    ops.push({
+      shortcut: "+cells-set-style",
+      input: {
+        sheet_id: sheetId,
+        range: `B${block.titleRow + 1}:B${block.logStartRow - 1}`,
+        font_color: "#6b7280",
+        vertical_alignment: "top",
       },
-    },
-    {
-      ranges: [`${sheetId}!B${block.titleRow + 1}:B${block.logStartRow - 1}`],
-      style: { foreColor: "#6b7280", vAlign: 0 },
-    },
-  ]
+    })
+  }
+  // 日志行 B 列浅灰
   if (block.logEndRow >= block.logStartRow) {
-    styleData.push({
-      ranges: [`${sheetId}!B${block.logStartRow}:B${block.logEndRow}`],
-      style: { foreColor: "#8a8f99", vAlign: 0 },
+    ops.push({
+      shortcut: "+cells-set-style",
+      input: {
+        sheet_id: sheetId,
+        range: `B${block.logStartRow}:B${block.logEndRow}`,
+        font_color: "#8a8f99",
+        vertical_alignment: "top",
+      },
     })
   }
   ops.push({
-    shortcut: "+cells-set-style",
-    input: { data: styleData },
-  })
-  ops.push({
     shortcut: "+rows-resize",
-    input: { range: `${block.titleRow}:${block.titleRow}`, height: 30 },
+    input: { sheet_id: sheetId, range: `${block.titleRow}:${block.titleRow}`, height: 30 },
   })
   if (block.logEndRow >= block.logStartRow) {
     ops.push({
       shortcut: "+rows-resize",
-      input: { range: `${block.logStartRow}:${block.logEndRow}`, height: 20 },
+      input: { sheet_id: sheetId, range: `${block.logStartRow}:${block.logEndRow}`, height: 20 },
     })
   }
+  const lastRow = block.titleRow + block.rows.length - 1
   ops.push({
     shortcut: "+rows-resize",
-    input: { range: `${block.titleRow + block.rows.length - 1}:${block.titleRow + block.rows.length - 1}`, height: 10 },
+    input: { sheet_id: sheetId, range: `${lastRow}:${lastRow}`, height: 10 },
   })
   return ops
 }

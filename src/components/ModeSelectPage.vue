@@ -4,6 +4,7 @@ import type { Game } from "@/types"
 import VersionSwitcher from "@/components/VersionSwitcher.vue"
 import StaticVersionSelector from "@/components/StaticVersionSelector.vue"
 import ThemeSettings from "@/components/ThemeSettings.vue"
+import SeasonBadge from "@/components/SeasonBadge.vue"
 import { DEFAULT_BOARD } from "@/game/logic"
 import { useTheme } from "@/composables/useTheme"
 
@@ -209,6 +210,9 @@ interface Particle {
       <StaticVersionSelector v-if="!isLocalHost" />
       <VersionSwitcher v-else />
     </div>
+    <div class="mode-season">
+      <SeasonBadge variant="page" />
+    </div>
     <div class="mode-theme" @click="themeDrawerOpen = true">
       <span>{{ activeSpecial ? `${activeSpecial.emoji} ${activeSpecial.name}` : "🐺 经典" }}</span>
       <span class="mode-theme-gear">⚙️</span>
@@ -296,6 +300,12 @@ interface Particle {
   position: absolute;
   top: 16px;
   right: 16px;
+  z-index: 10;
+}
+.mode-season {
+  position: absolute;
+  top: 16px;
+  left: 16px;
   z-index: 10;
 }
 .mode-hero {

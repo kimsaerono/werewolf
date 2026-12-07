@@ -32,17 +32,21 @@ let fault = null
 
 function newStore() {
   const s = new Map()
-  // 排名表：A排名 B昵称 C场次 D胜 E负 F胜率 G积分
+  // 排名表：A排名 B昵称 C场次 D胜 E负 F胜率 G积分 H MVP次数 I SVP次数 J最佳身份 K称号
   s.set(RANK_SHEET, {
     title: "积分统计排名",
     rows: [
-      ["排名", "昵称", "场次", "胜", "负", "胜率", "积分", "法官分", "MVP", "SVP", "背锅"],
-      ["1", "张三", 2, 1, 1, "50.00%", 6, 1, 0, 0, 0],
-      ["2", "李四", 1, 0, 1, "0.00%", -2, 0, 0, 0, 0],
+      ["排名", "玩家昵称", "总场次", "胜场", "负场", "胜率", "总积分", "MVP次数", "SVP次数", "最佳身份", "称号"],
+      ["1", "张三", 2, 1, 1, "50.00%", 6, 1, 0, "-", "-"],
+      ["2", "李四", 1, 0, 1, "0.00%", -2, 0, 0, "-", "-"],
     ],
   })
   // 旧「每局复盘记录」tab：hasGameId 幂等查重会读它
   s.set("legacySheet", { title: "每局复盘记录", rows: [["第0局"]] })
+  // 「历赛季前三」tab：预置当前赛季 Z1，避免首局同步触发赛季归档清零
+  const seasonsHeader = ["赛季", "前三名"]
+  seasonsHeader[25] = "2026-Q3"
+  s.set("seasonsSheet", { title: "历赛季前三", rows: [seasonsHeader] })
   return s
 }
 
@@ -217,7 +221,7 @@ function waitHealthy(port, tries = 60) {
   })
 }
 
-function payload(gameId, names) {
+function payload(gameId, names, honors = {}) {
   return {
     gameId,
     date: "2026/9/28",
@@ -227,9 +231,9 @@ function payload(gameId, names) {
     reason: "屠边",
     boardFinal: "狼人×3 预言家×1 …",
     judgeScore: 0,
-    mvp: "",
-    svp: "",
-    beiguo: "",
+    mvp: honors.mvp || "",
+    svp: honors.svp || "",
+    beiguo: honors.beiguo || "",
     logLines: ["天亮 狼人刀人 9号"],
     judge: { name: "柴秀彬", score: 0.5 },
     players: names.map((n, i) => ({
@@ -266,6 +270,27 @@ function scoreOf(name) {
     if (String(sh.rows[i][1]) === name) return Number(sh.rows[i][6]) || 0
   }
   return null
+}
+
+/** 读某人的荣誉次数 { mvp, svp }（H/I, index 7/8） */
+function honorOf(name) {
+  const sh = sheets.get(RANK_SHEET)
+  for (let i = 1; i < sh.rows.length; i++) {
+    if (String(sh.rows[i][1]) === name) {
+      const c = (v) => Math.max(0, Math.floor(Number(v)) || 0)
+      return { mvp: c(sh.rows[i][7]), svp: c(sh.rows[i][8]) }
+    }
+  }
+  return null
+}
+
+async function postRollback(port, body) {
+  const r = await fetch(`http://127.0.0.1:${port}/api/sync-rollback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-access-password": PASSWORD },
+    body: JSON.stringify(body),
+  })
+  return { status: r.status, json: await r.json() }
 }
 function monthSheet() {
   for (const [, s] of sheets) if (s.title.includes("复盘")) return s
@@ -370,6 +395,25 @@ async function main() {
       fault = null
       assert(r.status === 200 && r.json.ok, `期望成功，实际 ${r.status} ${JSON.stringify(r.json)}`)
       assert(scoreOf("王五") === before + 3, `王五积分应 +3，实际 ${scoreOf("王五")}（原 ${before}）`)
+    })
+
+    // 7. 荣誉次数累加 + 回滚递减（背锅不落排名表）
+    await scenario("MVP/SVP 次数累加，回滚后递减且积分同步扣回", async () => {
+      const beforeMvp = honorOf("张三").mvp
+      const beforeSvp = honorOf("李四").svp
+      const body = payload("第5局", ["张三", "李四", "王五"], { mvp: "张三", svp: "李四", beiguo: "王五" })
+      const r = await post(PORT, body)
+      assert(r.status === 200 && r.json.ok, `期望 ok，实际 ${r.status} ${JSON.stringify(r.json)}`)
+      assert(honorOf("张三").mvp === beforeMvp + 1, `张三 MVP 应 +1，实际 ${honorOf("张三").mvp}`)
+      assert(honorOf("李四").svp === beforeSvp + 1, `李四 SVP 应 +1，实际 ${honorOf("李四").svp}`)
+      // 背锅不写排名表：王五 J/K 保持占位
+      const wangRow = sheets.get(RANK_SHEET).rows.find((x) => String(x[1]) === "王五")
+      if (wangRow) assert(wangRow[9] === "-" && wangRow[10] === "-", `王五 J/K 不应被写，实际 ${wangRow[9]}/${wangRow[10]}`)
+
+      const rb = await postRollback(PORT, body)
+      assert(rb.status === 200 && rb.json.ok, `回滚应 ok，实际 ${rb.status} ${JSON.stringify(rb.json)}`)
+      assert(honorOf("张三").mvp === beforeMvp, `回滚后张三 MVP 应回落，实际 ${honorOf("张三").mvp}`)
+      assert(honorOf("李四").svp === beforeSvp, `回滚后李四 SVP 应回落，实际 ${honorOf("李四").svp}`)
     })
   } finally {
     svc.child.kill()

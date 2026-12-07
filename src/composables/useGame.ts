@@ -32,6 +32,7 @@ export interface GameRecord {
       scoreTotal: number
       star: string
       scoreDetail: string[]
+      mark?: Record<string, unknown>
     }[]
     log: string[]
     /** 情侣名单（用于第三方胜负判定） */
@@ -50,6 +51,13 @@ export interface GameRecord {
     beiguo: string
     /** 本局荣誉是否已确认（刷新后据此恢复结算弹窗，防止绕过） */
     honorConfirmed?: boolean
+    /** 结算时状态快照：用于修改对局时复用 recalcScore 完整重算技能分 */
+    bombVictory?: boolean
+    jingHui?: string
+    witchSaveUsed?: boolean
+    witchPoisonUsed?: boolean
+    /** 是否为带 mark 快照的新记录（老记录缺此字段，走回退逻辑） */
+    hasMarkSnapshot?: boolean
   }
 
 function load(): GameState {
@@ -357,6 +365,7 @@ function settle(reason: string, skipFinish = false): void {
       scoreTotal: p.scoreTotal,
       star: p.star,
       scoreDetail: [...p.scoreDetail],
+      mark: { ...p.mark },
     })),
     log: [...state.globalLog],
     lovers: [...state.lovers],
@@ -368,6 +377,11 @@ function settle(reason: string, skipFinish = false): void {
     svp: state.svp,
     beiguo: state.beiguo,
     honorConfirmed: false,
+    bombVictory: state.bombVictory,
+    jingHui: state.jingHui,
+    witchSaveUsed: state.witchSaveUsed,
+    witchPoisonUsed: state.witchPoisonUsed,
+    hasMarkSnapshot: true,
   })
   saveHistory()
   // 飞书同步延后到「完成结算」：先让法官选完本局荣誉，再带着荣誉一起写入飞书

@@ -96,20 +96,19 @@ function archiveRowFor(rows, quarterKey, archiveTime) {
   return [quarterLabel(quarterKey), lines || "-"]
 }
 
-/** 赛季清零：保留表头行与 A 排名/B 昵称/H..K 原有值，C 场次 D 胜 E 负 F 胜率 G 积分 归零，数据行排名重排为 1..N
+/** 赛季清零：保留表头行与 A 排名/B 昵称原值，C..I（场次/胜/负/胜率/积分/MVP/SVP）归零，J/K（最佳身份/称号）置 "-"。
+ *  排名重排交给同轮同步后续的 reSortRanking，清零阶段不重编号。
  *  入参为完整行数组（rows[0] 须为表头行，原样保留）。 */
 function rankResetRows(rows) {
   const out = []
   const cell = (v) => String(v == null ? "" : v)
-  let rank = 0
   ;(rows || []).forEach((r, i) => {
     if (i === 0) {
       out.push((rows[0] || []).map(cell))
       return
     }
     if (!String((r && r[1]) || "").trim()) return
-    rank++
-    out.push([String(rank), cell(r[1]), "0", "0", "0", "0%", "0", cell(r[7]), cell(r[8]), cell(r[9]), cell(r[10])])
+    out.push([cell(r[0]), cell(r[1]), "0", "0", "0", "0%", "0", "0", "0", "-", "-"])
   })
   return out
 }

@@ -582,6 +582,57 @@ function deductRankingRows(rankValues, entries) {
   return { updates, missing }
 }
 
+/**
+ * 计算回滚时的荣誉次数扣减（纯函数）。rankValues = 排名表 A2:K 的数据行。
+ * honors = { mvp, svp }；返回 { updates:[{row, vals:[MVP,SVP]}], missing:[name] }。
+ * 计数下限 0；找不到的玩家进 missing。背锅不落排名表。
+ */
+function deductHonorRows(rankValues, honors) {
+  const nameToRow = new Map()
+  for (let i = 0; i < rankValues.length; i++) {
+    const nick = String(rankValues[i] && rankValues[i][1] != null ? rankValues[i][1] : "").trim()
+    if (nick) nameToRow.set(nick, i + 2)
+  }
+  const updates = []
+  const missing = []
+  const apply = (name, field) => {
+    const key = String(name == null ? "" : name).trim()
+    if (!key) return
+    const row = nameToRow.get(key)
+    if (!row) {
+      if (!missing.includes(key)) missing.push(key)
+      return
+    }
+    let u = updates.find((x) => x.row === row)
+    if (!u) {
+      const prev = rankValues[row - 2] || []
+      u = { row, vals: [honorCount(prev[7]), honorCount(prev[8])] }
+      updates.push(u)
+    }
+    const idx = field === "mvp" ? 0 : 1
+    u.vals[idx] = Math.max(0, u.vals[idx] - 1)
+  }
+  if (honors) {
+    apply(honors.mvp, "mvp")
+    apply(honors.svp, "svp")
+  }
+  return { updates, missing }
+}
+
+/** 写回荣誉次数 H:I 列 */
+async function writeRankHonorUpdates(token, updates) {
+  if (!updates.length) return
+  const res = await fetchJson(
+    `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/values_batch_update?valueInputOption=RAW`,
+    {
+      method: "POST",
+      headers: authHeaders(token),
+      body: JSON.stringify({ valueRanges: updates.map((u) => ({ range: `${ENV.RANK_SHEET_ID}!H${u.row}:I${u.row}`, values: [u.vals] })) }),
+    },
+  )
+  if (res.code && res.code !== 0) throw new Error("扣回荣誉次数失败: " + res.code + " " + res.msg)
+}
+
 /** 计算回滚时的法官积分扣减（纯函数）。返回 { row, score } 或 null。 */
 function deductJudgeRow(rankValues, judge) {
   if (!judge || !judge.name) return null
@@ -799,7 +850,30 @@ async function appendMonthGame(token, body) {
 }
 
 // ===== 更新积分排名 =====
-async function updateRanking(token, rows) {
+/** 荣誉次数增量：{ mvp, svp } → Map<昵称, {mvp,svp}>（各 +1 次）；背锅不落排名表 */
+function honorDeltas(honors) {
+  const d = new Map()
+  const add = (name, field) => {
+    const key = String(name == null ? "" : name).trim()
+    if (!key) return
+    const cur = d.get(key) || { mvp: 0, svp: 0 }
+    cur[field] += 1
+    d.set(key, cur)
+  }
+  if (honors) {
+    add(honors.mvp, "mvp")
+    add(honors.svp, "svp")
+  }
+  return d
+}
+
+/** 荣誉列取整计数（兼容 "-"、空、非法值） */
+function honorCount(v) {
+  const n = Math.floor(Number(v))
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+async function updateRanking(token, rows, honors) {
   const readUrl =
     `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/values/${ENV.RANK_SHEET_ID}!A2:K200`
   const readRes = await fetchJson(readUrl, { headers: { Authorization: `Bearer ${token}` } })
@@ -822,11 +896,13 @@ async function updateRanking(token, rows) {
     agg.set(r.name, cur)
   }
 
+  const hd = honorDeltas(honors)
   const updates = []
   const appends = []
   let nextRank = nameToRow.size + 1
   for (const [name, a] of agg) {
     const row = nameToRow.get(name)
+    const d = hd.get(name) || { mvp: 0, svp: 0 }
     if (row) {
       const prev = values[row - 2] || []
       const g = Number(prev[2] || 0) + a.games
@@ -834,21 +910,30 @@ async function updateRanking(token, rows) {
       const l = Number(prev[4] || 0) + (a.games - a.wins)
       const s = Number(prev[6] || 0) + a.score
       const rate = g ? ((w / g) * 100).toFixed(2) + "%" : "0.00%"
-      updates.push({ row, vals: [g, w, l, rate, s] })
+      updates.push({
+        row,
+        vals: [g, w, l, rate, s],
+        honor: [honorCount(prev[7]) + d.mvp, honorCount(prev[8]) + d.svp],
+      })
     } else {
       const rate = a.games ? ((a.wins / a.games) * 100).toFixed(2) + "%" : "0.00%"
-      appends.push([nextRank, name, a.games, a.wins, a.games - a.wins, rate, a.score, 0, 0, "-", "-"])
+      appends.push([nextRank, name, a.games, a.wins, a.games - a.wins, rate, a.score, d.mvp, d.svp, "-", "-"])
       nextRank++
     }
   }
 
   if (updates.length) {
+    const valueRanges = []
+    for (const u of updates) {
+      valueRanges.push({ range: `${ENV.RANK_SHEET_ID}!C${u.row}:G${u.row}`, values: [u.vals] })
+      valueRanges.push({ range: `${ENV.RANK_SHEET_ID}!H${u.row}:I${u.row}`, values: [u.honor] })
+    }
     const res = await fetchJson(
       `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/values_batch_update?valueInputOption=RAW`,
       {
         method: "POST",
         headers: authHeaders(token),
-        body: JSON.stringify({ valueRanges: updates.map((u) => ({ range: `${ENV.RANK_SHEET_ID}!C${u.row}:G${u.row}`, values: [u.vals] })) }),
+        body: JSON.stringify({ valueRanges }),
       },
     )
     if (res.code && res.code !== 0) throw new Error("更新排名失败: " + res.code + " " + res.msg)
@@ -1048,6 +1133,11 @@ async function rollbackGame(token, body) {
     const { updates } = deductRankingRows(rankValues, entries)
     await writeRankPlayerUpdates(token, updates)
   })
+  await runStep(journal, "rb:honor", "扣回荣誉次数", async () => {
+    const rankValues = await readRankValues(token)
+    const { updates } = deductHonorRows(rankValues, { mvp: body.mvp, svp: body.svp, beiguo: body.beiguo })
+    await writeRankHonorUpdates(token, updates)
+  })
   await runStep(journal, "rb:judge", "扣回法官分", async () => {
     const rankValues = await readRankValues(token)
     const u = deductJudgeRow(rankValues, body.judge)
@@ -1177,7 +1267,11 @@ const server = http.createServer(async (req, res) => {
 
       // 排名 / 法官 / 重排
       await runStep(journal, "ranking", "更新排名", () =>
-        updateRanking(token, body.players.map((p) => ({ name: p.name, win: p.win, score: p.base + p.skill + p.vote }))),
+        updateRanking(
+          token,
+          body.players.map((p) => ({ name: p.name, win: p.win, score: p.base + p.skill + p.vote })),
+          { mvp: body.mvp, svp: body.svp, beiguo: body.beiguo },
+        ),
       )
       await runStep(journal, "judge", "写法官积分", () => addJudgeScore(token, body.judge))
       await runStep(journal, "sort", "重排排名", () => reSortRanking(token))
@@ -1221,6 +1315,7 @@ module.exports = {
   cellHasGameId,
   locateGameRowIndex,
   deductRankingRows,
+  deductHonorRows,
   deductJudgeRow,
   rollbackGame,
   isRetryableError,
