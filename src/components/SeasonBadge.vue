@@ -46,7 +46,7 @@ const season = computed(() => currentSeason())
 }
 .season-badge-corner {
   position: fixed;
-  right: 16px;
+  right: 72px;
   bottom: 16px;
   z-index: 600;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
