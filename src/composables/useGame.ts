@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from "vue"
 import * as g from "@/game/logic"
 import { predictWinRate, checkForcedWin } from "@/game/win-predictor"
-import type { GameState, Player, WinCamp } from "@/game/logic"
+import type { GameState, Player, WinCamp, FlowStep } from "@/game/logic"
 import { roleAvatar } from "@/assets/roles"
 import { speak } from "@/utils/speech"
 import { syncGameToFeishu, rollbackGameFromFeishu, buildSyncPayload } from "@/api/feishuSync"
@@ -58,6 +58,8 @@ export interface GameRecord {
     witchPoisonUsed?: boolean
     /** 是否为带 mark 快照的新记录（老记录缺此字段，走回退逻辑） */
     hasMarkSnapshot?: boolean
+    /** 本局流程记录（用于结算回顾：女巫用药/验人/关键事件）；老记录无此字段 */
+    flow?: FlowStep[]
   }
 
 function load(): GameState {
@@ -306,36 +308,117 @@ function persist(): void {
   }
 }
 
-/** 回退一步：操作前快照，只能回退一次 */
-let lastSnapshot: string | null = null
-let lastSnapFlowLen = 0
+/** 多级回退 + 重做：每次操作前压栈快照；阶段切换/结算/开新局清空双栈 */
+interface UndoEntry {
+  snapshot: string
+  flowLen: number
+  /** 该条快照对应「将被撤销/重做」的操作描述（撤销时按 flow 差量计算后回填到重做栈） */
+  label?: string
+}
+const UNDO_CAP = 200
+const undoStack: UndoEntry[] = []
+const redoStack: UndoEntry[] = []
 const canUndo = ref(false)
+const canRedo = ref(false)
+function syncUndoFlags(): void {
+  canUndo.value = undoStack.length > 0
+  canRedo.value = redoStack.length > 0
+}
+function pushUndoEntry(entry: UndoEntry): void {
+  undoStack.push(entry)
+  if (undoStack.length > UNDO_CAP) undoStack.shift()
+}
 function snapshot(): void {
-  lastSnapshot = JSON.stringify(state)
-  lastSnapFlowLen = state.flow.length
-  canUndo.value = true
+  const snap = JSON.stringify(state)
+  const top = undoStack[undoStack.length - 1]
+  // 连续两次快照之间状态未变时不重复入栈（避免产生「空撤销步」）
+  if (!top || top.snapshot !== snap) pushUndoEntry({ snapshot: snap, flowLen: state.flow.length })
+  redoStack.length = 0
+  syncUndoFlags()
 }
-/** 软步骤（闭眼/跳过等）：若上次快照后流程已推进，则保留那次快照，让回退回到真正的上一步 */
+/** 软步骤（闭眼/跳过等）：流程未推进时覆盖栈顶，让回退落到真正的上一步操作 */
 function softStep(): void {
-  if (state.flow.length === lastSnapFlowLen) snapshot()
-}
-/** 阶段切换/开局时清空待回退，避免回退跨阶段 */
-function clearPendingUndo(): void {
-  lastSnapshot = null
-  lastSnapFlowLen = state.flow.length
-  canUndo.value = false
-}
-function undo(): boolean {
-  if (!lastSnapshot) return false
-  try {
-    Object.assign(state, g.normalizeState(JSON.parse(lastSnapshot)))
-    lastSnapshot = null
-    canUndo.value = false
-    persist()
-    return true
-  } catch {
-    return false
+  const top = undoStack[undoStack.length - 1]
+  if (!top || top.flowLen === state.flow.length) {
+    const snap = JSON.stringify(state)
+    if (top && top.flowLen === state.flow.length) top.snapshot = snap
+    else pushUndoEntry({ snapshot: snap, flowLen: state.flow.length })
   }
+  redoStack.length = 0
+  syncUndoFlags()
+}
+/** 阶段切换/开局/结算时清空，避免跨阶段回退 */
+function clearPendingUndo(): void {
+  undoStack.length = 0
+  redoStack.length = 0
+  syncUndoFlags()
+}
+/** 把「自某流程长度以来新增的流程条目」描述成一句话（用于撤销/重做提示） */
+function describeSince(flowLen: number): string {
+  const steps = state.flow.slice(flowLen)
+  if (!steps.length) return "上一步操作"
+  const last = steps[steps.length - 1]
+  const seat = (name: string) => {
+    const p = state.players.find((x) => x.name === name)
+    return p && p.no ? `${p.no}号` : name
+  }
+  const tgt = last.target ? `：${seat(last.target)}` : ""
+  const det = last.detail ? `（${last.detail}）` : ""
+  const more = steps.length > 1 ? `（等${steps.length}步）` : ""
+  return `第${last.night}夜 · ${last.label}${tgt}${det}${more}`
+}
+/** 预览：点击「回退」将撤销的操作（不改变状态） */
+function describeUndo(): string {
+  const top = undoStack[undoStack.length - 1]
+  return top ? describeSince(top.flowLen) : ""
+}
+/** 预览：点击「重做」将恢复的操作（不改变状态） */
+function describeRedo(): string {
+  return redoStack[redoStack.length - 1]?.label || ""
+}
+/** 回退一步（多级），返回被撤销操作的描述；无可回退返回 null */
+function undo(): string | null {
+  const top = undoStack.pop()
+  if (!top) {
+    syncUndoFlags()
+    return null
+  }
+  const label = describeSince(top.flowLen)
+  const curSnap = JSON.stringify(state)
+  // 仅当操作真正改变了状态时才允许重做（例如「操作失败后自动撤销」不产生重做项）
+  if (curSnap !== top.snapshot) {
+    redoStack.push({ snapshot: curSnap, flowLen: state.flow.length, label })
+  }
+  try {
+    Object.assign(state, g.normalizeState(JSON.parse(top.snapshot)))
+  } catch {
+    syncUndoFlags()
+    return null
+  }
+  syncUndoFlags()
+  persist()
+  return label
+}
+/** 重做（多级），返回被恢复操作的描述；无可重做返回 null */
+function redo(): string | null {
+  const top = redoStack.pop()
+  if (!top) {
+    syncUndoFlags()
+    return null
+  }
+  const curSnap = JSON.stringify(state)
+  if (curSnap !== top.snapshot) {
+    pushUndoEntry({ snapshot: curSnap, flowLen: state.flow.length })
+  }
+  try {
+    Object.assign(state, g.normalizeState(JSON.parse(top.snapshot)))
+  } catch {
+    syncUndoFlags()
+    return null
+  }
+  syncUndoFlags()
+  persist()
+  return top.label || "下一步操作"
 }
 
 /** 结算收尾：保存本局、锁定对局、弹结算面板（自动判胜与「提前结束对局」共用） */
@@ -382,6 +465,7 @@ function settle(reason: string, skipFinish = false): void {
     witchSaveUsed: state.witchSaveUsed,
     witchPoisonUsed: state.witchPoisonUsed,
     hasMarkSnapshot: true,
+    flow: state.flow.map((f) => ({ ...f })),
   })
   saveHistory()
   // 飞书同步延后到「完成结算」：先让法官选完本局荣誉，再带着荣誉一起写入飞书
@@ -944,7 +1028,11 @@ export function useGame() {
     snapshot,
     softStep,
     undo,
+    redo,
     canUndo,
+    canRedo,
+    describeUndo,
+    describeRedo,
     actions,
     refs: {
       boardConfig: g.boardConfig,

@@ -16,11 +16,51 @@ import SettlementPanel from "@/components/SettlementPanel.vue"
 import ThemeSettings from "@/components/ThemeSettings.vue"
 import { useMusicPlayer } from "@/composables/useMusicPlayer"
 import { useTheme } from "@/composables/useTheme"
+import { snapshotLiveStage } from "@/composables/useLiveStage"
+import { usePublisher } from "@/composables/useDisplayChannel"
+import { buildPublicView } from "@/game/publicView"
 import loadingPng from "@/assets/roles/loading.png"
 
 const game = useGame()
 const { state, activeTab, winNotice, winNoticeOpen, refs, actions, syncStatus } = game
-const { activeSpecial } = useTheme()
+const { activeSpecial, themeId } = useTheme()
+
+// ===== 玩家公屏：把对局公开数据实时广播给 ?view=display 窗口（同源 BroadcastChannel） =====
+const DISPLAY_COVER_KEY = "werewolf_display_cover"
+const displayCover = ref(loadDisplayCover())
+function loadDisplayCover(): boolean {
+  try {
+    return localStorage.getItem(DISPLAY_COVER_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+function toggleCover() {
+  displayCover.value = !displayCover.value
+}
+watch(displayCover, (on) => {
+  try {
+    localStorage.setItem(DISPLAY_COVER_KEY, on ? "1" : "0")
+  } catch {
+    /* ignore */
+  }
+})
+
+const publicView = computed(() =>
+  buildPublicView(state, snapshotLiveStage(), themeId.value, {
+    covered: displayCover.value,
+    lastRecord: game.history.value[game.history.value.length - 1] ?? null,
+  }),
+)
+usePublisher(publicView)
+
+/** 打开/切换到玩家公屏（投屏到电视）；同名窗口会复用，避免开出多个 */
+function openPlayerDisplay() {
+  leftActionsOpen.value = false
+  const url = new URL(window.location.href)
+  url.searchParams.set("view", "display")
+  window.open(url.toString(), "werewolf_player_display")
+}
 
 // 上次结算了但没点「完成结算」：刷新后继续弹窗，避免绕过确认
 actions.restorePendingSettlement()
@@ -143,6 +183,25 @@ function onTabChange(key: string) {
         </a-tooltip>
         <a-tooltip v-if="leftActionsOpen" title="夜晚背景音乐" placement="right" key="music">
           <a-button class="fab fab-music" type="default" shape="circle" size="large" aria-label="打开夜晚背景音乐" @click="openMusicPlayer">♫</a-button>
+        </a-tooltip>
+        <a-tooltip v-if="leftActionsOpen" title="玩家公屏（投屏到电视）" placement="right" key="display">
+          <a-button class="fab fab-display" type="default" shape="circle" size="large" aria-label="打开玩家公屏" @click="openPlayerDisplay">📺</a-button>
+        </a-tooltip>
+        <a-tooltip
+          v-if="leftActionsOpen"
+          :title="displayCover ? '取消遮挡玩家公屏' : '一键遮挡玩家公屏（紧急遮罩）'"
+          placement="right"
+          key="cover"
+        >
+          <a-button
+            class="fab fab-cover"
+            :class="{ 'fab-cover-on': displayCover }"
+            :type="displayCover ? 'primary' : 'default'"
+            shape="circle"
+            size="large"
+            aria-label="切换遮挡玩家公屏"
+            @click="toggleCover"
+          >{{ displayCover ? "👁️" : "🙈" }}</a-button>
         </a-tooltip>
         <a-tooltip v-if="leftActionsOpen" title="整局重置" placement="right" key="reset">
           <a-button class="fab fab-reset" danger shape="circle" size="large" @click="onResetGame">🗑️</a-button>
@@ -481,6 +540,18 @@ html.theme-halloween .seat-board.floating .seat-col::after {
 .fab-mode:hover {
   background: linear-gradient(135deg, #4d3a0b 0%, #33280a 100%) !important;
   border-color: #ffd666 !important;
+}
+.fab-cover {
+  background: linear-gradient(135deg, #2a1e08 0%, #1c1404 100%) !important;
+  border: 2px solid #d4a017 !important;
+  color: #ffd666 !important;
+  font-size: 20px;
+}
+.fab-cover-on {
+  background: linear-gradient(135deg, #7a1414 0%, #4d0d0d 100%) !important;
+  border-color: #ff4d4f !important;
+  color: #ffd0d0 !important;
+  box-shadow: 0 0 0 3px rgba(255, 77, 79, 0.22), 0 0 18px rgba(255, 77, 79, 0.45) !important;
 }
 .fab-toggle {
   background: rgba(30, 35, 50, 0.92) !important;

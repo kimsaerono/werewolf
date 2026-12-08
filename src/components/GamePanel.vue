@@ -7,6 +7,7 @@ import { getRoleInstance } from "@/game/roles/builtin"
 import { computeStepKeys } from "@/game/step-flow"
 import { playSfx, type SfxName } from "@/utils/sfx"
 import { themeRoleEmoji, themeRoleName, themeRoleShort, themeRoleShortName, themeText } from "@/composables/useTheme"
+import { useLiveStage } from "@/composables/useLiveStage"
 import { startCountdown, stopCountdown } from "@/utils/countdown"
 import SeatBoard from "@/components/SeatBoard.vue"
 import RoleHelp from "@/components/RoleHelp.vue"
@@ -19,7 +20,11 @@ import type { Player } from "@/game/logic"
 const { message, modal } = AntApp.useApp()
 
 const props = defineProps<{ game: Game }>()
-const { state, activeTab, aliveList, actions, refs, sessionNo, snapshot, softStep, undo, canUndo, syncStatus, winPrediction, forcedWin, isJudge } = props.game
+const { state, activeTab, aliveList, actions, refs, sessionNo, snapshot, softStep, undo, redo, canUndo, canRedo, describeUndo, describeRedo, syncStatus, winPrediction, forcedWin, isJudge } = props.game
+
+// 实时舞台计时（发言/遗言倒计时、随机发言号、天亮出局）：单例，供玩家公屏实时同步
+const { speechRunning, speechLeft, randNo, lastWordsShow, lastWordsRunning, lastWordsLeft, lastWordsName, lastDawnDeaths } =
+  useLiveStage()
 
 // 同步成功/失败提示已由 App.vue 全局统一处理（此处不再重复弹）
 
@@ -92,7 +97,6 @@ const jingHuiOwner = ref("")
 const sheriffDeathModal = ref(false)
 const deadSheriff = ref("")
 const idiotFlip = ref(false)
-const lastDawnDeaths = ref<string[]>([])
 /** 天亮结算前 globalLog 长度快照，用于区分天亮前后的殉情日志 */
 const dawnLogSnapshot = ref(0)
 /** 殉情全局提示 */
@@ -122,10 +126,6 @@ const confirmSheetVisible = ref(false)
 
 // ===== 遗言计时（白天出局玩家） =====
 const LAST_WORDS_SECONDS = 35
-const lastWordsShow = ref(false)
-const lastWordsRunning = ref(false)
-const lastWordsLeft = ref(0)
-const lastWordsName = ref("")
 /** 炸弹人遗言队列：炸弹人 → 直接炸死者按号码升序 */
 const lastWordsQueue = ref<string[]>([])
 function startLastWords() {
@@ -192,9 +192,6 @@ function nextLastWords() {
 }
 
 // ===== 发言倒计时（白天，全局唯一计时器） =====
-const speechRunning = ref(false)
-const speechLeft = ref(0)
-const randNo = ref<number | null>(null)
 let lastBeep = 99
 const SPEECH_SECONDS = computed(() => (state.jingHui ? 35 : 30))
 const speechOrderHint = computed(() => {
@@ -258,22 +255,43 @@ function finishSpeech() {
   message.success("发言结束，进入投票")
 }
 
-// ===== 回退一步 =====
+// ===== 回退 / 重做 =====
 function doUndo() {
+  const desc = describeUndo()
   modal.confirm({
     title: "确认回退上一步？",
-    content: "将撤销上一步操作，恢复玩家状态、日志与对局流程进度（只能回退一次）",
+    content: `将撤销：${desc}。恢复玩家状态、日志与对局流程进度（可连续回退，本阶段内有效）。`,
     okText: "确认回退",
     okButtonProps: { danger: true },
     cancelText: "取消",
     onOk() {
-      if (!undo()) return message.warning("暂无可回退的操作")
+      const label = undo()
+      if (!label) return message.warning("暂无可回退的操作")
       // 回退后重置本地瞬时展示（步骤/进度由 state 自动恢复）
       stopSpeech()
       resetSpeechRand()
       checkResult.value = ""
       lastDawnDeaths.value = []
-      message.success("已回退上一步（含日志、玩家状态与当前进度）")
+      message.success(`已回退：${label}`)
+    },
+  })
+}
+function doRedo() {
+  const desc = describeRedo()
+  if (!canRedo.value) return message.warning("暂无可重做的操作")
+  modal.confirm({
+    title: "确认重做？",
+    content: `将重做：${desc || "下一步操作"}。`,
+    okText: "确认重做",
+    cancelText: "取消",
+    onOk() {
+      const label = redo()
+      if (!label) return message.warning("暂无可重做的操作")
+      stopSpeech()
+      resetSpeechRand()
+      checkResult.value = ""
+      lastDawnDeaths.value = []
+      message.success(`已重做：${label}`)
     },
   })
 }
@@ -2528,8 +2546,11 @@ defineExpose({ openVoiceDrawer: () => (voiceDrawer.value = true) })
         <a-tooltip v-if="rightActionsOpen && hasKnight && !state.knightDuelUsed && state.phase === 'day' && !state.finished" title="骑士决斗（每局一次）" key="knight">
           <a-button class="fab" type="default" shape="circle" size="large" @click="openKnightDuel">⚔️</a-button>
         </a-tooltip>
-        <a-tooltip v-if="rightActionsOpen && canUndo" title="回退上一步" key="undo">
+        <a-tooltip v-if="rightActionsOpen && canUndo" title="回退上一步（可连续）" key="undo">
           <a-button class="fab" type="primary" danger shape="circle" size="large" @click="doUndo">↩️</a-button>
+        </a-tooltip>
+        <a-tooltip v-if="rightActionsOpen && canRedo" title="重做（恢复刚撤销的操作）" key="redo">
+          <a-button class="fab" type="primary" shape="circle" size="large" @click="doRedo">↪️</a-button>
         </a-tooltip>
         <a-tooltip v-if="rightActionsOpen" title="重复播报当前步（防止对应玩家没睁眼）" key="voice">
           <a-button class="fab" type="primary" shape="circle" size="large" @click="playStepVoice">🔊</a-button>

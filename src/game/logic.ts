@@ -335,6 +335,14 @@ export interface GameState {
   wolfKingShotPending: boolean
   wolfKingShotDone: boolean
   prophetReport: string
+  /** 预言家本夜查验目标（供公屏/复盘；不改验人逻辑） */
+  nightProphetTarget: string
+  /** 预言家本夜查验结果（供公屏/复盘） */
+  nightProphetResult: "" | "good" | "wolf"
+  /** 石像鬼本夜查验目标（供公屏/复盘） */
+  nightGargoyleTarget: string
+  /** 石像鬼本夜查验出的身份（供公屏/复盘） */
+  nightGargoyleRole: string
   skipVote: boolean
   globalLog: string[]
   nightLog: string[]
@@ -489,6 +497,10 @@ export function defaultState(): GameState {
     wolfKingShotPending: false,
     wolfKingShotDone: false,
     prophetReport: "",
+    nightProphetTarget: "",
+    nightProphetResult: "",
+    nightGargoyleTarget: "",
+    nightGargoyleRole: "",
     skipVote: false,
     globalLog: [],
     nightLog: [],
@@ -562,6 +574,10 @@ export function normalizeState(s: GameState): GameState {
   if (typeof st.wolfKingShotPending !== "boolean") st.wolfKingShotPending = false
   if (typeof st.wolfKingShotDone !== "boolean") st.wolfKingShotDone = false
   if (typeof st.prophetReport !== "string") st.prophetReport = ""
+  if (typeof st.nightProphetTarget !== "string") st.nightProphetTarget = ""
+  if (st.nightProphetResult !== "good" && st.nightProphetResult !== "wolf") st.nightProphetResult = ""
+  if (typeof st.nightGargoyleTarget !== "string") st.nightGargoyleTarget = ""
+  if (typeof st.nightGargoyleRole !== "string") st.nightGargoyleRole = ""
   if (st.winMode !== "city") st.winMode = "edge"
   if (typeof st.badgePending !== "string") st.badgePending = ""
   st.players.forEach((p) => {
@@ -830,6 +846,10 @@ export function startNewGame(state: GameState): void {
   state.wolfKingShotPending = false
   state.wolfKingShotDone = false
   state.prophetReport = ""
+  state.nightProphetTarget = ""
+  state.nightProphetResult = ""
+  state.nightGargoyleTarget = ""
+  state.nightGargoyleRole = ""
   state.skipVote = false
   state.bloodSealNextNight = false
   state.skipDayAfterDawn = false
@@ -1191,6 +1211,10 @@ export function manualSaveRoles(state: GameState): string | null {
   state.wolfKingShotPending = false
   state.wolfKingShotDone = false
   state.prophetReport = ""
+  state.nightProphetTarget = ""
+  state.nightProphetResult = ""
+  state.nightGargoyleTarget = ""
+  state.nightGargoyleRole = ""
   state.skipVote = false
   state.bloodSealNextNight = false
   state.skipDayAfterDawn = false
@@ -1255,6 +1279,10 @@ export function nextNight(state: GameState): void {
   state.hunterShotPending = false
   state.wolfKingShotPending = false
   state.prophetReport = ""
+  state.nightProphetTarget = ""
+  state.nightProphetResult = ""
+  state.nightGargoyleTarget = ""
+  state.nightGargoyleRole = ""
   state.skipVote = false
   pushGlobalLog(state, `🌙第${state.round}晚，夜晚降临`)
   pushNightLog(state, `🌙第${state.round}晚开始`)
@@ -1580,6 +1608,8 @@ export function prophetCheck(state: GameState, sel: string): string | { name: st
   // 隐狼验出金水（不与狼群见面）；黑化野孩子按狼计 → 查杀
   const isWolf = target.role !== "隐狼" && isEffectiveWolf(target)
   state.nightSteps.prophet = true
+  state.nightProphetTarget = sel
+  state.nightProphetResult = isWolf ? "wolf" : "good"
   const lbl = playerLabel(target)
   state.prophetReport = `${lbl} → ${isWolf ? "狼人" : "好人"}`
   pushNightLog(state, `🔮预言家查验${lbl}，结果：${isWolf ? "狼人" : "好人"}`)
@@ -1612,6 +1642,8 @@ export function prophetNoCheck(state: GameState): string | null {
   // 预言家出局后仅流程性跳过，不扣分
   if (prop.alive) prop.mark.prophetNoCheckCount = (prop.mark.prophetNoCheckCount || 0) + 1
   state.nightSteps.prophet = true
+  state.nightProphetTarget = ""
+  state.nightProphetResult = ""
   state.prophetReport = `${playerLabel(prop)} 本晚未验人`
   pushNightLog(state, `🔮预言家本晚未验人`)
   pushGlobalLog(state, `🔮预言家本晚不验人${prop.alive ? "，扣0.5分" : "（已出局，仅走流程）"}`)
@@ -1629,6 +1661,8 @@ export function gargoyleCheck(state: GameState, sel: string): string | { name: s
   if (!target) return "未找到该玩家"
   if (!target.alive) return `${sel}已出局，不能查验`
   const role = target.role || "未分配"
+  state.nightGargoyleTarget = sel
+  state.nightGargoyleRole = role
   pushNightLog(state, `🗿石像鬼查验${playerLabel(target)}，身份：${role}`)
   pushGlobalLog(state, `🗿石像鬼查验：${playerLabel(target)} → ${role}`)
   pushFlow(state, "石像鬼验人", sel, role)
