@@ -65,6 +65,25 @@ describe("buildPublicView · 安全白名单", () => {
   })
 })
 
+describe("buildPublicView · 板子标签", () => {
+  it("自定义角色组合时显示自定义标签，而不是残留的旧预设 key", () => {
+    const s = mk(["A", "B", "C"], ["狼人", "预言家", "平民"])
+    s.board = "6a"
+    const view = buildPublicView(s, emptyLive, "classic")
+    expect(view.boardLabel).toContain("自定义")
+    expect(view.boardLabel).not.toContain("6人竞技")
+    expect(view.boardLabel).toContain("狼×1")
+  })
+
+  it("无自定义角色时回退预设标签", () => {
+    const s = mk(["A", "B", "C"], ["狼人", "预言家", "平民"])
+    s.board = "9"
+    s.boardRoles = null
+    const view = buildPublicView(s, emptyLive, "classic")
+    expect(view.boardLabel).toBe("9人标准预女猎｜3狼+预+巫+猎+3民")
+  })
+})
+
 describe("buildPublicView · 阶段", () => {
   it("夜晚：不整屏遮罩，改为输出当前夜间步骤详情；隐藏白天步骤/死讯/遗言", () => {
     const s = mk(["A", "B", "C"], ["狼人", "平民", "平民"], { phase: "night", round: 2 })

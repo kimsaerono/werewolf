@@ -180,7 +180,7 @@ function recordTxtOf(h: GameRecord): string {
     .join("\n")
   const honors = [h.mvp ? `MVP：${h.mvp}` : "", h.svp ? `SVP：${h.svp}` : "", h.beiguo ? `背锅侠：${h.beiguo}` : ""].filter(Boolean).join(" ｜ ")
   return (
-    `====${gameIdFor(h)}====\n时间：${h.time}\n板子：${h.board}（${g.boardShortName(h.board)}）\n胜负：${h.winner}（${h.reason}）\n法官：${h.judge || "-"}（累计 ${h.judgeScore}）` +
+    `====${gameIdFor(h)}====\n时间：${h.time}\n板子：${h.boardFinal || g.boardShortName(h.board)}\n胜负：${h.winner}（${h.reason}）\n法官：${h.judge || "-"}（累计 ${h.judgeScore}）` +
     (honors ? `\n荣誉：${honors}` : "") +
     `\n` +
     h.players
@@ -1038,6 +1038,7 @@ export function useGame() {
       boardConfig: g.boardConfig,
       boardLabels: g.boardLabels,
       boardShortName: g.boardShortName,
+      boardLabelOf: g.boardLabelOf,
       ALL_ROLE_OPT: g.ALL_ROLE_OPT,
       ROLE_EMOJI: g.ROLE_EMOJI,
       NO_CHECK: g.NO_CHECK,

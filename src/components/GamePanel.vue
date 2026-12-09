@@ -450,7 +450,7 @@ const boardSummary = computed(() => {
     .map(([role, n]) => `${themeRoleEmoji(role) || ""}${themeRoleShort(role)}×${n}`)
     .join(" ")
 })
-const boardLabel = computed(() => refs.boardLabels[state.board] || state.board)
+const boardLabel = computed(() => refs.boardLabelOf(state))
 
 // ===== 对局流程进度 =====
 const FLOW_EMOJI: Record<string, string> = {

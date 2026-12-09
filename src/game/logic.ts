@@ -141,6 +141,23 @@ export function boardShortName(board: string): string {
   return s || label.split("｜")[0]
 }
 
+/**
+ * 板子显示标签：有自定义 boardRoles 时按实际角色生成（不再显示旧预设 key），
+ * 否则回退预设标签。用于公屏、悬浮提示、复盘/导出等展示场景。
+ */
+export function boardLabelOf(state: GameState): string {
+  const roles = getBoardRoles(state)
+  if (state.boardRoles) {
+    const counts: Record<string, number> = {}
+    roles.forEach((r) => (counts[r] = (counts[r] || 0) + 1))
+    const parts = Object.entries(counts).map(
+      ([role, n]) => `${ROLE_EMOJI[role] || ""}${roleShort(role)}×${n}`,
+    )
+    return `${roles.length}人自定义｜${parts.join(" ")}`
+  }
+  return boardLabels[state.board] || state.board || ""
+}
+
 export interface Mark {
   prophetCheckWolf: number
   prophetCheckGood: boolean
@@ -2400,7 +2417,7 @@ export function finishGameAuto(state: GameState, forced?: { camp: WinCamp; reaso
 export function buildAutoRecord(state: GameState, title?: string): string {
   let txt = "====狼人杀对局复盘====\n"
   if (title) txt = `====${title}====\n`
-  txt += `板子：${state.board}\n胜利阵营：${state.winCamp ? WIN_TEXT[state.winCamp] : "未结束"}\n`
+  txt += `板子：${boardLabelOf(state)}\n胜利阵营：${state.winCamp ? WIN_TEXT[state.winCamp] : "未结束"}\n`
   if (state.lovers.length) {
     const chain = getChainType(state)
     const chainText = chain === "WG" ? "人狼恋·第三方" : chain === "WW" ? "狼狼恋" : chain === "GG" ? "人人恋" : "待判定"
@@ -2496,7 +2513,7 @@ export function buildCSV(state: GameState): string {
   state.players.forEach((p) => {
     rows.push([p.name, p.role, p.alive ? "存活" : "出局", p.scoreDetail.join("；") || "-", p.scoreRound.toFixed(1), p.scoreTotal.toFixed(1)])
   })
-  rows.push(["板子", state.board, "", "", "", ""])
+  rows.push(["板子", boardLabelOf(state), "", "", "", ""])
   rows.push(["胜利阵营", state.winCamp ? campMap[state.winCamp] : "未结束", "", "", "", ""])
   return "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n")
 }

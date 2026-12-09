@@ -1,5 +1,5 @@
 import type { GameState } from "./logic"
-import { boardLabels, effectiveCampOf, getChainType, getRoleInstance, isEffectiveWolf, isEffectiveWolfPack } from "./logic"
+import { boardLabelOf, boardLabels, effectiveCampOf, getChainType, getRoleInstance, isEffectiveWolf, isEffectiveWolfPack } from "./logic"
 import { computeStepKeys } from "./step-flow"
 import { STEP_META } from "./ui/step-meta"
 import { currentSeason } from "./season"
@@ -724,7 +724,7 @@ export function buildPublicView(
     winMode: state.winMode,
     dateLabel: dateLabelOf(opts.now ?? new Date()),
     season,
-    boardLabel: boardLabels[state.board] || state.board || "",
+    boardLabel: boardLabelOf(state),
     seatCount: state.players.length,
     seats,
     step,
