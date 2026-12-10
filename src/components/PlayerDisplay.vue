@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import type { PublicView } from "@/game/publicView"
 import { roleAvatar } from "@/assets/roles"
 
@@ -74,6 +74,36 @@ watch(stepSig, (val, old) => {
   triggerAutoCover()
 })
 
+// ===== 屏幕尺寸自适应：内容超出视口时整体等比缩放，保证一屏可见、永不滚动 =====
+const rootRef = ref<HTMLElement | null>(null)
+const fitRef = ref<HTMLElement | null>(null)
+const fitStyle = ref<Record<string, string>>({})
+let fitObserver: ResizeObserver | null = null
+let fitRaf = 0
+
+function applyFit(): void {
+  const root = rootRef.value
+  const fit = fitRef.value
+  if (!root || !fit) return
+  const pad = 30
+  const availW = root.clientWidth - pad * 2
+  const availH = root.clientHeight - pad
+  // scrollWidth/Height 反映的是缩放前的真实布局尺寸，transform 不影响它们，可安全测量。
+  const contentW = fit.scrollWidth
+  const contentH = fit.scrollHeight
+  if (!availW || !availH || !contentW || !contentH) return
+  const scale = Math.min(1, availW / contentW, availH / contentH)
+  const offsetY = Math.max(0, (availH - contentH * scale) / 2)
+  fitStyle.value = {
+    transform: `translateY(${offsetY}px) scale(${scale})`,
+    transformOrigin: "top center",
+  }
+}
+function scheduleFit(): void {
+  cancelAnimationFrame(fitRaf)
+  fitRaf = requestAnimationFrame(applyFit)
+}
+
 const campClass = (camp: string) => `pd-camp-${camp}`
 
 const CAMP_ICON: Record<string, string> = { wolf: "🐺", god: "✨", villager: "👥", third: "🎭" }
@@ -101,9 +131,16 @@ function onVisibilityChange(): void {
 onMounted(() => {
   acquireWakeLock()
   document.addEventListener("visibilitychange", onVisibilityChange)
+  fitObserver = new ResizeObserver(() => scheduleFit())
+  if (rootRef.value) fitObserver.observe(rootRef.value)
+  if (fitRef.value) fitObserver.observe(fitRef.value)
+  nextTick(scheduleFit)
 })
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", onVisibilityChange)
+  fitObserver?.disconnect()
+  fitObserver = null
+  cancelAnimationFrame(fitRaf)
   if (coverTimer) {
     clearTimeout(coverTimer)
     coverTimer = null
@@ -111,29 +148,71 @@ onBeforeUnmount(() => {
   wakeLock?.release().catch(() => {})
   wakeLock = null
 })
+// 公屏数据变化（换步骤/结算/座位增减等）后重新测量一次，ResizeObserver 兜底。
+watch(() => props.view, () => nextTick(scheduleFit))
 </script>
 
 <template>
   <div
+    ref="rootRef"
     class="pd-root"
     :class="[`pd-${view.phase}`, { 'pd-night-mask': view.covered, 'pd-halloween': isHalloween }]"
   >
+    <div ref="fitRef" class="pd-fit" :style="fitStyle">
     <header class="pd-header">
       <div class="pd-brand">
         <span class="pd-brand-logo">🐺</span>
         <span class="pd-brand-text">狼人杀 · 玩家公屏</span>
+        
+        <span
+          v-if="view.phase !== 'idle'"
+          class="pd-winmode"
+          :class="`pd-winmode-${view.winMode}`"
+          >⚔️ {{ winModeLabel }}</span
+        >
       </div>
-      <div class="pd-meta">
-        <span v-if="view.boardLabel" class="pd-meta-item">{{ view.boardLabel }}</span>
-        <span v-if="view.dateLabel" class="pd-meta-item">🗓 {{ view.dateLabel }}</span>
-        <span v-if="view.season?.label" class="pd-meta-item">{{ view.season.label }}</span>
-        <span v-if="view.phase !== 'idle'" class="pd-winmode" :class="`pd-winmode-${view.winMode}`">⚔️ {{ winModeLabel }}</span>
-        <span v-if="view.round > 0" class="pd-meta-item">第 {{ view.round }} 轮</span>
-        <span class="pd-meta-item pd-phase">{{ phaseLabel }}</span>
+      <div class="pd-header-right">
+        <div class="pd-corner">
+          <span v-if="view.dateLabel" class="pd-corner-item">🗓 {{ view.dateLabel }}</span>
+          <span v-if="view.season?.label" class="pd-corner-item">🏅 {{ view.season.label }}</span>
+        </div>
+        <div class="pd-meta">
+          <span v-if="view.round > 0" class="pd-meta-item">第 {{ view.round }} 轮</span>
+          <span class="pd-meta-item pd-phase">{{ phaseLabel }}</span>
+        </div>
       </div>
     </header>
 
+   
+
     <main class="pd-main">
+      <!-- 板子：按阵营分行展示角色与数量，绝对定位在左上角 -->
+      <div v-if="!view.reveal && view.boardGroups?.length" class="pd-board">
+        <div
+          v-for="g in view.boardGroups"
+          :key="g.camp"
+          class="pd-board-row"
+          :class="campClass(g.camp)"
+        >
+          <span class="pd-board-camp">
+            <span class="pd-board-icon">{{ campIcon(g.camp) }}</span>{{ g.label }}
+          </span>
+          <span class="pd-board-roles">
+            <span v-for="r in g.roles" :key="r.role" class="pd-board-role">
+              <span v-if="r.emoji" class="pd-board-role-emoji">{{ r.emoji }}</span>
+              <span class="pd-board-role-name">{{ r.short }}</span>
+              <span v-if="r.count > 1" class="pd-board-role-count">×{{ r.count }}</span>
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <!-- 夜间步骤大标题：步骤信息在最上 -->
+      <div v-if="!view.covered && !view.reveal && view.night && d" class="pd-night-step">
+        <span class="pd-night-emoji">{{ view.night.emoji }}</span>
+        <span class="pd-night-label">{{ view.night.label }}</span>
+      </div>
+
       <!-- 1) 一键遮挡 -->
       <section v-if="view.covered" class="pd-center pd-night">
         <div class="pd-big-emoji">🙈</div>
@@ -224,11 +303,6 @@ onBeforeUnmount(() => {
 
       <!-- 3a) 夜间：当前步骤大标题 + 该步骤信息 -->
       <template v-else-if="view.night && d">
-        <div class="pd-night-step">
-          <span class="pd-night-emoji">{{ view.night.emoji }}</span>
-          <span class="pd-night-label">{{ view.night.label }}</span>
-        </div>
-
         <div class="pd-night-popup">
         <div class="pd-night-detail">
           <template v-if="d.kind === 'target'">
@@ -291,30 +365,6 @@ onBeforeUnmount(() => {
           </template>
         </div>
         </div>
-
-        <div v-if="view.seats.length" class="pd-seats">
-          <div
-            v-for="s in view.seats"
-            :key="s.no"
-            class="pd-seat"
-            :class="{ 'pd-dead': !s.alive, 'pd-sheriff': s.sheriff, 'pd-seat-actor': !!actorRole(s.no) }"
-          >
-            <img
-              v-if="actorRole(s.no)"
-              class="pd-seat-bg"
-              :src="roleAvatar(actorRole(s.no)!)"
-              :alt="actorRole(s.no)!"
-              aria-hidden="true"
-            />
-            <div class="pd-seat-no">{{ s.no }}</div>
-            <div class="pd-seat-name">{{ s.name }}</div>
-            <div v-if="actorRole(s.no)" class="pd-seat-role">{{ actorRole(s.no) }}</div>
-            <div class="pd-seat-badges">
-              <span v-if="s.sheriff" class="pd-sheriff-badge">👑</span>
-              <span v-if="!s.alive" class="pd-dead-badge">☠️</span>
-            </div>
-          </div>
-        </div>
       </template>
 
       <!-- 3b) 等待开局（无回顾） -->
@@ -358,24 +408,37 @@ onBeforeUnmount(() => {
             {{ dd.no || "?" }} 号 {{ dd.name }}<span v-if="i < view.dawnDeaths.length - 1">、</span>
           </span>
         </div>
+      </template>
 
-        <div v-if="view.seats.length" class="pd-seats">
-          <div
-            v-for="s in view.seats"
-            :key="s.no"
-            class="pd-seat"
-            :class="{ 'pd-dead': !s.alive, 'pd-sheriff': s.sheriff }"
-          >
-            <div class="pd-seat-no">{{ s.no }}</div>
-            <div class="pd-seat-name">{{ s.name }}</div>
-            <div class="pd-seat-badges">
-              <span v-if="s.sheriff" class="pd-sheriff-badge">👑</span>
-              <span v-if="!s.alive" class="pd-dead-badge">☠️</span>
-            </div>
+      <!-- 玩家座位墙：步骤信息之下 -->
+      <div
+        v-if="!view.covered && !view.reveal && view.mode === 'playing' && view.seats.length"
+        class="pd-seats"
+      >
+        <div
+          v-for="s in view.seats"
+          :key="s.no"
+          class="pd-seat"
+          :class="{ 'pd-dead': !s.alive, 'pd-sheriff': s.sheriff, 'pd-seat-actor': !!actorRole(s.no) }"
+        >
+          <img
+            v-if="actorRole(s.no)"
+            class="pd-seat-bg"
+            :src="roleAvatar(actorRole(s.no)!)"
+            :alt="actorRole(s.no)!"
+            aria-hidden="true"
+          />
+          <div class="pd-seat-no">{{ s.no }}</div>
+          <div class="pd-seat-name">{{ s.name }}</div>
+          <div v-if="actorRole(s.no)" class="pd-seat-role">{{ actorRole(s.no) }}</div>
+          <div class="pd-seat-badges">
+            <span v-if="s.sheriff" class="pd-sheriff-badge">👑</span>
+            <span v-if="!s.alive" class="pd-dead-badge">☠️</span>
           </div>
         </div>
-      </template>
+      </div>
     </main>
+    </div>
 
     <div v-if="autoCover" :key="coverNonce" class="pd-autocover" @animationend="endAutoCover">
       <div class="pd-big-emoji">🙈</div>
@@ -387,13 +450,26 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .pd-root {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   background: linear-gradient(160deg, #0b1020 0%, #131a2c 55%, #0a0d16 100%);
   color: #f3efe2;
   font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   transition: background 0.5s ease;
+}
+/* 一屏铺满的内容层：左右与底部留 30px 边距、顶部贴边；内容过高时由脚本整体等比缩小（见 applyFit） */
+.pd-fit {
+  position: absolute;
+  top: 0;
+  left: 30px;
+  width: calc(100% - 60px);
+  min-height: calc(100% - 30px);
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
 }
 .pd-root.pd-night-mask {
   background: radial-gradient(70% 60% at 50% 30%, #16233f 0%, #0a0f1c 70%, #05070d 100%);
@@ -407,17 +483,19 @@ onBeforeUnmount(() => {
 }
 
 .pd-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: clamp(14px, 2vw, 26px) clamp(20px, 3vw, 48px);
+  padding: clamp(14px, 2vw, 26px) 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-wrap: wrap;
 }
 .pd-brand {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
   font-weight: 800;
   letter-spacing: 1px;
@@ -434,6 +512,24 @@ onBeforeUnmount(() => {
   color: #b9c2d6;
   font-size: clamp(14px, 1.3vw, 20px);
 }
+.pd-header-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: clamp(4px, 0.6vw, 10px);
+}
+/* 右上角：时间与赛季 */
+.pd-corner {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.4vw, 22px);
+  color: #dbe3f4;
+  font-size: clamp(15px, 1.4vw, 22px);
+  font-weight: 700;
+}
+.pd-corner-item {
+  white-space: nowrap;
+}
 .pd-meta-item {
   white-space: nowrap;
 }
@@ -445,32 +541,96 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: clamp(3px, 0.5vw, 7px) clamp(12px, 1.4vw, 22px);
+  padding: clamp(6px, 0.8vw, 11px) clamp(16px, 1.8vw, 28px);
   border-radius: 999px;
   font-weight: 900;
-  font-size: clamp(15px, 1.5vw, 24px);
-  letter-spacing: 1px;
+  font-size: clamp(20px, 1.9vw, 30px);
+  letter-spacing: 2px;
   white-space: nowrap;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 .pd-winmode-edge {
-  color: #ffdede;
-  background: linear-gradient(135deg, rgba(255, 90, 90, 0.3), rgba(200, 40, 60, 0.24));
-  border: 1.5px solid rgba(255, 120, 120, 0.7);
-  box-shadow: 0 0 20px rgba(255, 80, 80, 0.35);
+  color: #ffe2e2;
+  background: linear-gradient(135deg, rgba(255, 90, 90, 0.42), rgba(200, 40, 60, 0.34));
+  border: 2px solid rgba(255, 130, 130, 0.85);
+  box-shadow: 0 0 28px rgba(255, 80, 80, 0.5);
 }
 .pd-winmode-city {
-  color: #ffe6c2;
-  background: linear-gradient(135deg, rgba(255, 170, 60, 0.3), rgba(255, 120, 30, 0.24));
-  border: 1.5px solid rgba(255, 190, 100, 0.7);
-  box-shadow: 0 0 20px rgba(255, 170, 60, 0.35);
+  color: #ffeacc;
+  background: linear-gradient(135deg, rgba(255, 170, 60, 0.42), rgba(255, 120, 30, 0.34));
+  border: 2px solid rgba(255, 195, 110, 0.85);
+  box-shadow: 0 0 28px rgba(255, 170, 60, 0.5);
+}
+
+/* 板子：按阵营分行展示 */
+.pd-board {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(4px, 0.6vw, 10px);
+}
+.pd-board-row {
+  width: auto;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.4vw, 20px);
+  padding: clamp(4px, 0.6vw, 8px) clamp(10px, 1.2vw, 16px);
+  border-radius: 12px;
+  border-left: 4px solid transparent;
+  background: rgba(255, 255, 255, 0.03);
+}
+.pd-board-camp {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: clamp(70px, 7vw, 110px);
+  font-weight: 900;
+  font-size: clamp(15px, 1.5vw, 22px);
+  letter-spacing: 1px;
+}
+.pd-board-icon {
+  font-size: 1.1em;
+}
+.pd-board-row.pd-camp-wolf .pd-board-camp { color: #ff9a9a; }
+.pd-board-row.pd-camp-god .pd-board-camp { color: #c8b3ff; }
+.pd-board-row.pd-camp-villager .pd-board-camp { color: #9cc4ff; }
+.pd-board-row.pd-camp-third .pd-board-camp { color: #ffd666; }
+.pd-board-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(6px, 1vw, 16px);
+}
+.pd-board-role {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  font-size: clamp(15px, 1.5vw, 22px);
+  font-weight: 700;
+  color: #eef2fb;
+}
+.pd-board-role-emoji {
+  font-size: 1.05em;
+}
+.pd-board-role-count {
+  font-size: 0.85em;
+  font-weight: 700;
+  color: #9aa6bf;
 }
 
 .pd-main {
-  flex: 1;
+  position: relative;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: clamp(16px, 2vw, 30px);
-  padding: clamp(18px, 2.6vw, 44px) clamp(20px, 3vw, 56px) clamp(28px, 4vw, 60px);
+  padding: clamp(18px, 2.6vw, 44px) 0 clamp(28px, 4vw, 60px);
 }
 
 /* 居中大屏（遮挡 / 结束 / 准备中） */

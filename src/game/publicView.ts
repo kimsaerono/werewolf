@@ -1,5 +1,6 @@
 import type { GameState } from "./logic"
-import { boardLabelOf, boardLabels, effectiveCampOf, getChainType, getRoleInstance, isEffectiveWolf, isEffectiveWolfPack } from "./logic"
+import { boardLabelOf, boardLabels, effectiveCampOf, getBoardRoles, getChainType, getRoleInstance, isEffectiveWolf, isEffectiveWolfPack } from "./logic"
+import { getRole } from "./roles/registry"
 import { computeStepKeys } from "./step-flow"
 import { STEP_META } from "./ui/step-meta"
 import { currentSeason } from "./season"
@@ -100,6 +101,21 @@ export interface RevealGroup {
   seats: RevealSeat[]
 }
 
+/** 板子按阵营分行：单个角色及数量 */
+export interface BoardRoleItem {
+  role: string
+  short: string
+  emoji: string
+  count: number
+}
+
+/** 板子按阵营分行（狼 / 民 / 神 / 三方），供公屏顶部展示 */
+export interface BoardGroup {
+  camp: Camp
+  label: string
+  roles: BoardRoleItem[]
+}
+
 /** 结算回顾（精简，仅关键信息） */
 export interface RevealData {
   board: string
@@ -177,6 +193,8 @@ export interface PublicView {
   /** 当前赛季 */
   season: { key: string; label: string }
   boardLabel: string
+  /** 板子角色按阵营分行（公开信息，供公屏顶部展示） */
+  boardGroups: BoardGroup[]
   seatCount: number
   seats: PublicSeat[]
   /** 白天/其它阶段的当前步骤；夜间为 null（夜间信息走 night） */
@@ -395,6 +413,24 @@ const CAMP_LABEL: Record<Camp, string> = {
   villager: "平民",
   god: "神职",
   third: "三方",
+}
+
+/** 板子角色按阵营分行（狼 / 民 / 神 / 三方），同角色合并计数 */
+function buildBoardGroups(state: GameState): BoardGroup[] {
+  const counts = new Map<string, number>()
+  for (const role of getBoardRoles(state)) counts.set(role, (counts.get(role) || 0) + 1)
+  return CAMP_ORDER.map((camp) => ({
+    camp,
+    label: CAMP_LABEL[camp],
+    roles: [...counts.entries()]
+      .filter(([role]) => (getRole(role)?.camp ?? "villager") === camp)
+      .map(([role, count]) => ({
+        role,
+        short: getRole(role)?.short ?? role,
+        emoji: getRole(role)?.emoji ?? "",
+        count,
+      })),
+  })).filter((g) => g.roles.length > 0)
 }
 
 /** flow 标签 → 归属角色（用于把技能过程/结果汇总到对应角色；女巫单独处理双药） */
@@ -725,6 +761,7 @@ export function buildPublicView(
     dateLabel: dateLabelOf(opts.now ?? new Date()),
     season,
     boardLabel: boardLabelOf(state),
+    boardGroups: buildBoardGroups(state),
     seatCount: state.players.length,
     seats,
     step,
