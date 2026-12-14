@@ -316,7 +316,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
               <span class="pd-pill" :class="d.saveAvailable ? 'pd-pill-on' : 'pd-pill-off'">解药 {{ d.saveAvailable ? "可用" : "已用" }}</span>
               <span class="pd-pill" :class="d.poisonAvailable ? 'pd-pill-on' : 'pd-pill-off'">毒药 {{ d.poisonAvailable ? "可用" : "已用" }}</span>
             </div>
-            <div v-if="d.killNo" class="pd-night-line">今晚被刀：<b>{{ d.killNo }} 号</b></div>
+            <div v-if="d.killNo && d.saveAvailable" class="pd-night-line">今晚被刀：<b>{{ d.killNo }} 号</b></div>
             <div v-if="d.action" class="pd-night-line">
               {{ d.action === "save" ? "💚 使用解药救" : "☠️ 使用毒药毒" }}
               <b v-if="d.actionNo">{{ d.actionNo }} 号</b>
