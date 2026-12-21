@@ -2,12 +2,14 @@
 import { computed, ref, h } from "vue"
 import { App as AntApp } from "ant-design-vue"
 import type { Game } from "@/types"
-import { themeRoleShort, themeText } from "@/composables/useTheme"
+import { themeRoleShort, themeText, useTheme } from "@/composables/useTheme"
 
 const { message } = AntApp.useApp()
 
 const props = defineProps<{ game: Game }>()
 const { state, actions, todayGames, syncStatus, refs } = props.game
+const { themeId } = useTheme()
+const guardHitScoreText = computed(() => (themeId.value === "christmas" ? "守中+1" : "守中+0.5"))
 
 // ===== 本局明细 =====
 const columns = [
@@ -164,7 +166,7 @@ function rowKey(r: { name: string }) {
         <div>{{ themeText("猎人：带狼+1、带好人-1") }}</div>
         <div>{{ themeText("骑士：决斗戳狼+1、戳错-1") }}</div>
         <div>{{ themeText("狼王：枪带神牌+0.5、枪带狼-1（带平民不加分）") }}</div>
-        <div>{{ themeText("守卫：守中+0.5｜同守同救-0.5") }}</div>
+        <div>{{ themeText(`守卫：${guardHitScoreText}｜同守同救-0.5`) }}</div>
         <div>{{ themeText("狼系：悍跳拿警徽+0.5｜自刀骗解药+0.5｜白狼王自爆带走带药女巫/守卫/未开技能骑士+0.5") }}</div>
         <div>{{ themeText("MVP+1，SVP+0.5，背锅侠-0.5（局末结算弹窗手动选择）；法官主持+0.5/局") }}</div>
       </div>

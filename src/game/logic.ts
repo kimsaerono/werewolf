@@ -328,6 +328,8 @@ export interface FlowStep {
 export interface GameState {
   board: string
   boardRoles: string[] | null
+  /** 当前专场主题（仅影响显示/播报；个别规则分支如圣诞守卫守中加成会读取） */
+  themeId: string
   voiceEnabled: boolean
   voices: Record<string, string>
   judge: string
@@ -490,6 +492,7 @@ export function defaultState(): GameState {
   return {
     board: DEFAULT_BOARD,
     boardRoles: null,
+    themeId: "classic",
     voiceEnabled: true,
     voices: { ...DEFAULT_VOICES },
     judge: "",
@@ -642,6 +645,7 @@ export function normalizeState(s: GameState): GameState {
   if (typeof st.comeback !== "boolean") st.comeback = false
   if (typeof st.underdogStreak !== "number" || !Number.isFinite(st.underdogStreak)) st.underdogStreak = 0
   if (st.underdogCamp !== "wolf" && st.underdogCamp !== "good") st.underdogCamp = null
+  if (typeof st.themeId !== "string" || !st.themeId) st.themeId = "classic"
   const legacy = (s as { judgeScore?: number }).judgeScore
   if (typeof legacy === "number" && st.judge) {
     st.judgeScores[st.judge] = (st.judgeScores[st.judge] || 0) + legacy

@@ -116,6 +116,19 @@ describe("夜晚结算", () => {
     expect(byRole(st, "守卫")!.mark.guardHitCount).toBe(1)
   })
 
+  it("守卫守中计分：经典+0.5，圣诞专场+1", () => {
+    const st = setup()
+    nextNight(st)
+    wolfKill(st, "P8")
+    guardDo(st, "P8", false)
+    resolveNightDeath(st)
+    recalcScore(st)
+    expect(byRole(st, "守卫")!.scoreDetail).toContain("守中+0.5")
+    st.themeId = "christmas"
+    recalcScore(st)
+    expect(byRole(st, "守卫")!.scoreDetail).toContain("守中+1")
+  })
+
   it("毒药无视守卫", () => {
     const st = setup()
     nextNight(st)

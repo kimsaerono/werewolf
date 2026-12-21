@@ -632,6 +632,41 @@ interface Particle {
   background: #b45cff14;
   box-shadow: 0 0 24px 4px rgba(180, 92, 255, 0.2);
 }
+
+/* ===== 平安夜·圣诞专场 ===== */
+.mode-christmas {
+  background:
+    radial-gradient(70% 50% at 50% 0%, rgba(90, 210, 140, 0.2), transparent 70%),
+    linear-gradient(180deg, #0a1a14 0%, #123524 55%, #0a1410 100%);
+}
+.mode-christmas .mode-title {
+  background: linear-gradient(135deg, #f6fff8 0%, #7fe0a8 45%, #ffcc66 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.mode-christmas .mode-sub { color: #cfe6d8; }
+.mode-christmas .mode-card {
+  background: #10261c;
+  border-color: #2f6a4a;
+}
+.mode-christmas .mode-card::before {
+  background: linear-gradient(135deg, rgba(120, 220, 160, 0.14) 0%, transparent 55%);
+}
+.mode-christmas .mode-card:hover {
+  border-color: #7fe0a8;
+  box-shadow: 0 12px 32px rgba(60, 170, 110, 0.2);
+}
+.mode-christmas .mode-card-real.active {
+  border-color: #4fd18a;
+  background: #4fd18a14;
+  box-shadow: 0 0 24px 4px rgba(80, 200, 130, 0.22);
+}
+.mode-christmas .mode-card-sim.active {
+  border-color: #ffcc66;
+  background: #ffcc6614;
+  box-shadow: 0 0 24px 4px rgba(255, 204, 102, 0.2);
+}
 .mode-decor {
   position: fixed;
   inset: 0;

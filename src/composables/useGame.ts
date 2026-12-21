@@ -5,6 +5,7 @@ import type { GameState, Player, WinCamp, FlowStep } from "@/game/logic"
 import { roleAvatar } from "@/assets/roles"
 import { speak } from "@/utils/speech"
 import { syncGameToFeishu, rollbackGameFromFeishu, buildSyncPayload } from "@/api/feishuSync"
+import { bindThemeChange, themeId as currentThemeId } from "@/composables/useTheme"
 
 /** 重构版存储键：与线上稳定版(stable-v1.0 读写的 v8/无后缀键)完全隔离，
  *  保证任意时刻回退线上版本时法官数据零损失。旧键只读迁移、绝不回写。 */
@@ -110,6 +111,18 @@ const winNoticeOpen = computed({
 const syncStatus = ref("")
 /** 正在同步中的对局（自动/手动互斥，防止同一局被并发发两次导致重复累计） */
 const syncingRefs = ref<Set<GameRecord>>(new Set())
+
+// 主题仅影响显示/播报，但“圣诞守卫守中”加成需要按主题计分：把主题同步进 state 并重算
+if (state.themeId !== currentThemeId.value) {
+  state.themeId = currentThemeId.value
+  g.recalcScore(state)
+}
+bindThemeChange((id) => {
+  if (state.themeId === id) return
+  state.themeId = id
+  g.recalcScore(state)
+  persist()
+})
 
 const sessionNo = computed(() => modeHistory.value.length + 1)
 const sessionTitle = computed(() => {
@@ -541,6 +554,12 @@ export function useGame() {
   const isJudge = computed(() => state.judge && state.players.some(p => p.name === state.judge)) // 简化判断，实际可能需要更精确的判断
 
   const actions = {
+    setThemeId(id: string) {
+      if (state.themeId === id) return
+      state.themeId = id
+      g.recalcScore(state)
+      persist()
+    },
     setBoard(b: string) {
       g.applyBoard(state, b)
       persist()

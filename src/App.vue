@@ -146,8 +146,8 @@ function onTabChange(key: string) {
         class="app-shell"
         :class="[`phase-${state.phase}`, state.simMode ? 'wm-sim' : 'wm-real']"
       >
-      <div v-if="activeSpecial?.appDecor?.length" class="halloween-decor" aria-hidden="true">
-        <span v-for="(e, i) in activeSpecial.appDecor" :key="i" :class="'h' + (i + 1)">{{ e }}</span>
+      <div v-if="activeSpecial?.appDecor?.length" class="theme-decor" :class="activeSpecial.themeClass" aria-hidden="true">
+        <span v-for="(e, i) in activeSpecial.appDecor.concat(activeSpecial.modeDecor || [])" :key="i" :class="'h' + ((i % 12) + 1)">{{ e }}</span>
       </div>
       <div class="sticky-tabs">
         <a-tabs
@@ -407,25 +407,80 @@ html.theme-halloween .seat-board.floating .seat-col::after {
   background: linear-gradient(180deg, rgba(255, 190, 120, 0), rgba(255, 170, 60, 0.7) 30%, rgba(255, 122, 24, 0.5) 70%, rgba(255, 190, 120, 0));
   box-shadow: 0 0 14px rgba(255, 150, 60, 0.7);
 }
-.halloween-decor {
+
+/* ===== 平安夜·圣诞专场：雪夜绿红金配色（守卫专场） ===== */
+html.theme-christmas .app-shell.phase-night {
+  background:
+    radial-gradient(80% 50% at 50% 0%, rgba(90, 210, 140, 0.18), transparent 70%),
+    linear-gradient(180deg, #0a1a14 0%, #123524 55%, #0a1410 100%);
+}
+html.theme-christmas .app-shell.phase-day {
+  background:
+    radial-gradient(80% 50% at 50% 0%, rgba(255, 215, 120, 0.16), transparent 70%),
+    linear-gradient(180deg, #10261a 0%, #2a3f1f 55%, #101810 100%);
+}
+html.theme-christmas .app-shell.phase-idle { background: #0a1a14; }
+html.theme-christmas .app-shell.wm-sim.phase-night,
+html.theme-christmas .app-shell.wm-real.phase-night {
+  background:
+    radial-gradient(75% 45% at 50% 0%, rgba(120, 220, 160, 0.2), transparent 70%),
+    linear-gradient(180deg, #0c2018 0%, #1a3f2a 55%, #0a1410 100%);
+}
+html.theme-christmas .app-shell.wm-sim.phase-day,
+html.theme-christmas .app-shell.wm-real.phase-day {
+  background:
+    radial-gradient(75% 45% at 50% 0%, rgba(255, 220, 140, 0.18), transparent 70%),
+    linear-gradient(180deg, #143022 0%, #2f4a2a 55%, #101810 100%);
+}
+html.theme-christmas .app-shell.wm-sim::before,
+html.theme-christmas .app-shell.wm-real::before { background-image: none; }
+html.theme-christmas .ant-card {
+  background: rgba(16, 40, 28, 0.68);
+  border-color: #2f6a4a88;
+}
+html.theme-christmas .ant-card-bordered { border-color: #2f6a4a; }
+html.theme-christmas .sticky-tabs { background: rgba(10, 26, 20, 0.9); }
+html.theme-christmas .seat-board.floating .seat-col::before {
+  border-color: rgba(120, 220, 160, 0.32);
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(120, 220, 160, 0.22), rgba(120, 220, 160, 0) 70%),
+    linear-gradient(180deg, rgba(50, 120, 80, 0.35) 0%, rgba(200, 70, 70, 0.12) 45%, rgba(10, 26, 20, 0.6) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 235, 0.2),
+    0 12px 34px rgba(0, 0, 0, 0.45),
+    0 0 20px rgba(80, 200, 130, 0.16);
+}
+html.theme-christmas .seat-board.floating .seat-col::after {
+  background: linear-gradient(180deg, rgba(180, 255, 210, 0), rgba(120, 220, 160, 0.65) 30%, rgba(224, 90, 90, 0.45) 70%, rgba(180, 255, 210, 0));
+  box-shadow: 0 0 14px rgba(120, 220, 160, 0.6);
+}
+.theme-decor {
   position: fixed;
   inset: 0;
   z-index: 0 !important;
   pointer-events: none;
   overflow: hidden;
 }
-.halloween-decor span {
+.theme-decor span {
   position: absolute;
-  font-size: clamp(42px, 7vw, 96px);
+  font-size: clamp(34px, 6vw, 84px);
   opacity: 0.12;
-  filter: drop-shadow(0 0 18px rgba(255, 122, 24, 0.45));
+  filter: drop-shadow(0 0 18px rgba(255, 255, 255, 0.18));
 }
-.halloween-decor .h1 { top: 5%; left: 2%; }
-.halloween-decor .h2 { top: 18%; right: 3%; }
-.halloween-decor .h3 { bottom: 10%; left: 4%; }
-.halloween-decor .h4 { top: 48%; left: 1%; }
-.halloween-decor .h5 { bottom: 6%; right: 5%; }
-.halloween-decor .h6 { top: 68%; right: 2%; }
+.theme-decor .h1 { top: 4%; left: 2%; }
+.theme-decor .h2 { top: 10%; right: 3%; }
+.theme-decor .h3 { bottom: 10%; left: 4%; }
+.theme-decor .h4 { top: 46%; left: 1%; }
+.theme-decor .h5 { bottom: 6%; right: 5%; }
+.theme-decor .h6 { top: 68%; right: 2%; }
+.theme-decor .h7 { top: 22%; left: 6%; }
+.theme-decor .h8 { top: 30%; right: 8%; }
+.theme-decor .h9 { bottom: 24%; left: 10%; }
+.theme-decor .h10 { bottom: 18%; right: 14%; }
+.theme-decor .h11 { top: 58%; left: 8%; }
+.theme-decor .h12 { top: 14%; left: 48%; }
+.theme-decor.theme-halloween span { filter: drop-shadow(0 0 18px rgba(255, 122, 24, 0.45)); opacity: 0.14; }
+.theme-decor.theme-christmas span { filter: drop-shadow(0 0 16px rgba(120, 220, 160, 0.35)); opacity: 0.14; }
 /* 模式标签：模拟=深绿实底浅字，真实=浅卡其底深棕字（深色界面上更醒目） */
 .mode-tag {
   border-radius: 999px;

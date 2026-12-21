@@ -26,8 +26,49 @@ const phaseLabel = computed(() => {
   }
 })
 const winModeLabel = computed(() => (props.view.winMode === "city" ? "屠城" : "屠边"))
-const isHalloween = computed(() => props.view.themeId === "halloween")
 
+type ThemePack = {
+  logo: string
+  title: string
+  badge: string
+  badgeClass: string
+  decor: string[]
+  snow: string[]
+  garland: string[]
+}
+const THEME_PACKS: Record<string, ThemePack> = {
+  classic: {
+    logo: "🐺",
+    title: "狼人杀 · 玩家公屏",
+    badge: "",
+    badgeClass: "",
+    decor: ["✨", "🌙", "⭐", "🐾", "✨", "🌙", "⭐", "🐾", "✨", "⭐", "🌙", "✨"],
+    snow: ["·", "✦", "·", "✧", "·", "✦", "·", "✧", "·", "✦", "·", "✧"],
+    garland: ["◆", "◇", "◆", "◇", "◆", "◇", "◆", "◇", "◆", "◇", "◆", "◇"],
+  },
+  halloween: {
+    logo: "🎃",
+    title: "万圣夜 · 玩家公屏",
+    badge: "🎃 万圣节专场",
+    badgeClass: "pd-theme-badge-halloween",
+    decor: ["🎃", "🦇", "💀", "🕸️", "🕯️", "🕷️", "🌙", "🦇", "🍬", "⚰️", "🦇", "🎃", "🕸️", "💀", "🕯️", "🕷️"],
+    snow: ["🦇", "·", "✦", "·", "🦇", "·", "✧", "·", "🦇", "·", "✦", "·"],
+    garland: ["🎃", "🦇", "🎃", "🕸️", "🎃", "🦇", "🎃", "🕸️", "🎃", "🦇", "🎃", "🕸️"],
+  },
+  christmas: {
+    logo: "🎄",
+    title: "平安夜 · 玩家公屏",
+    badge: "🎄 平安夜专场 · 守卫守中+1",
+    badgeClass: "pd-theme-badge-xmas",
+    decor: ["🎄", "❄️", "🎁", "🔔", "✨", "⭐", "🦌", "🍬", "🧦", "🌟", "🎄", "🎁", "❄️", "🔔", "🫎", "🍪", "🎀", "🕯️", "❄️", "🎄"],
+    snow: ["❄", "✦", "❅", "✧", "❄", "✦", "❅", "✧", "❄", "✦", "❅", "✧", "❄", "✦", "❅", "✧", "❄", "✦"],
+    garland: ["🔴", "🟡", "🟢", "🔴", "🟡", "🟢", "🔴", "🟡", "🟢", "🔴", "🟡", "🟢", "🔴", "🟡", "🟢"],
+  },
+}
+const themePack = computed(() => THEME_PACKS[props.view.themeId] || THEME_PACKS.classic)
+const themeClass = computed(() => `pd-theme-${props.view.themeId || "classic"}`)
+const isHalloween = computed(() => props.view.themeId === "halloween")
+const isChristmas = computed(() => props.view.themeId === "christmas")
 const night = computed(() => props.view.night)
 const d = computed(() => (night.value ? night.value.detail : null))
 
@@ -156,13 +197,26 @@ watch(() => props.view, () => nextTick(scheduleFit))
   <div
     ref="rootRef"
     class="pd-root"
-    :class="[`pd-${view.phase}`, { 'pd-night-mask': view.covered, 'pd-halloween': isHalloween }]"
+    :class="[`pd-${view.phase}`, themeClass, { 'pd-night-mask': view.covered }]"
   >
+    <div class="pd-theme-stage" aria-hidden="true">
+      <div class="pd-garland">
+        <span v-for="(g, i) in themePack.garland" :key="'g'+i" class="pd-garland-item" :style="{ animationDelay: (i * 0.12) + 's' }">{{ g }}</span>
+      </div>
+      <div class="pd-snow">
+        <span v-for="(s, i) in themePack.snow" :key="'s'+i" class="pd-snowflake" :style="{ left: ((i * 100) / themePack.snow.length) + '%', animationDelay: (i * 0.7) + 's', animationDuration: (8 + (i % 5) * 1.5) + 's', fontSize: (14 + (i % 4) * 6) + 'px' }">{{ s }}</span>
+      </div>
+      <div class="pd-theme-decor">
+        <span v-for="(e, i) in themePack.decor" :key="'d'+i" :class="'d' + (i + 1)">{{ e }}</span>
+      </div>
+      <div class="pd-ground-glow"></div>
+    </div>
     <div ref="fitRef" class="pd-fit" :style="fitStyle">
     <header class="pd-header">
       <div class="pd-brand">
-        <span class="pd-brand-logo">🐺</span>
-        <span class="pd-brand-text">狼人杀 · 玩家公屏</span>
+        <span class="pd-brand-logo">{{ themePack.logo }}</span>
+        <span class="pd-brand-text">{{ themePack.title }}</span>
+        <span v-if="themePack.badge" class="pd-theme-badge" :class="themePack.badgeClass">{{ themePack.badge }}</span>
         
         <span
           v-if="view.phase !== 'idle'"
@@ -474,12 +528,149 @@ watch(() => props.view, () => nextTick(scheduleFit))
 .pd-root.pd-night-mask {
   background: radial-gradient(70% 60% at 50% 30%, #16233f 0%, #0a0f1c 70%, #05070d 100%);
 }
-.pd-root.pd-halloween {
-  background: radial-gradient(80% 55% at 50% 0%, rgba(255, 122, 24, 0.22), transparent 70%),
-    linear-gradient(160deg, #170a1e 0%, #2a1020 60%, #0d0812 100%);
-}
 .pd-root.pd-win {
   background: radial-gradient(75% 60% at 50% 20%, #1f2a12 0%, #101a0e 60%, #070a06 100%);
+}
+/* ===== 主题舞台基线（所有主题共用结构，换皮肤变量/装饰） ===== */
+.pd-root.pd-theme-classic {
+  --pd-glow1: rgba(120, 160, 255, 0.18);
+  --pd-glow2: rgba(255, 210, 120, 0.1);
+  --pd-accent: #ffd666;
+  --pd-accent2: #8fb3ff;
+  --pd-border: rgba(160, 190, 255, 0.22);
+  --pd-card: rgba(18, 26, 44, 0.72);
+}
+.pd-root.pd-theme-halloween {
+  --pd-glow1: rgba(255, 122, 24, 0.24);
+  --pd-glow2: rgba(160, 90, 255, 0.18);
+  --pd-accent: #ff9a3c;
+  --pd-accent2: #d59cff;
+  --pd-border: rgba(255, 150, 80, 0.28);
+  --pd-card: rgba(40, 20, 34, 0.72);
+  background:
+    radial-gradient(80% 55% at 15% 0%, rgba(255, 122, 24, 0.24), transparent 70%),
+    radial-gradient(70% 45% at 85% 0%, rgba(140, 70, 200, 0.2), transparent 70%),
+    linear-gradient(160deg, #170a1e 0%, #2a1020 60%, #0d0812 100%);
+}
+.pd-root.pd-theme-christmas {
+  --pd-glow1: rgba(90, 220, 140, 0.26);
+  --pd-glow2: rgba(224, 90, 90, 0.2);
+  --pd-accent: #7fe0a8;
+  --pd-accent2: #ffcc66;
+  --pd-border: rgba(120, 220, 160, 0.3);
+  --pd-card: rgba(16, 45, 30, 0.74);
+  background:
+    radial-gradient(900px 420px at 15% 0%, rgba(224, 90, 90, 0.22), transparent 70%),
+    radial-gradient(900px 420px at 85% 0%, rgba(90, 220, 140, 0.26), transparent 70%),
+    radial-gradient(70% 45% at 50% 100%, rgba(255, 215, 120, 0.12), transparent 70%),
+    radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.14) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 70% 35%, rgba(255, 255, 255, 0.1) 0 1px, transparent 1.5px),
+    linear-gradient(160deg, #0a2418 0%, #12422c 48%, #1a2a16 100%);
+  background-size: auto, auto, auto, 120px 120px, 160px 160px, auto;
+  box-shadow: inset 0 0 0 2px rgba(120, 220, 160, 0.18), inset 0 0 120px rgba(255, 215, 120, 0.06);
+}
+.pd-theme-stage { position:absolute; inset:0; pointer-events:none; z-index:0; overflow:hidden; }
+.pd-garland {
+  position: absolute; top: 0; left: 0; right: 0; height: 34px;
+  display: flex; justify-content: space-around; align-items: flex-start;
+  padding: 2px 24px; font-size: 16px; opacity: 0.85;
+  filter: drop-shadow(0 0 6px rgba(255,255,255,0.25));
+}
+.pd-root.pd-theme-christmas .pd-garland { background: linear-gradient(180deg, rgba(20,60,35,0.55), transparent); }
+.pd-root.pd-theme-halloween .pd-garland { background: linear-gradient(180deg, rgba(50,20,10,0.45), transparent); }
+.pd-garland-item { animation: pd-twinkle 2.4s ease-in-out infinite; display:inline-block; }
+@keyframes pd-twinkle { 0%,100%{ transform: translateY(0) scale(1); opacity:.75;} 50%{ transform: translateY(2px) scale(1.15); opacity:1;} }
+.pd-snow { position:absolute; inset:0; }
+.pd-snowflake {
+  position: absolute; top: -30px; color: rgba(255,255,255,0.75);
+  animation: pd-snowfall linear infinite; text-shadow: 0 0 6px rgba(255,255,255,0.4);
+}
+@keyframes pd-snowfall {
+  0% { transform: translateY(-20px) translateX(0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.85; }
+  100% { transform: translateY(105vh) translateX(30px) rotate(180deg); opacity: 0.15; }
+}
+.pd-ground-glow {
+  position:absolute; left:5%; right:5%; bottom:-40px; height:140px; border-radius: 50%;
+  background: radial-gradient(50% 60% at 50% 50%, var(--pd-glow1), transparent 70%);
+  filter: blur(10px);
+}
+.pd-theme-decor span {
+  position: absolute;
+  font-size: clamp(26px, 3.6vw, 64px);
+  opacity: 0.16;
+  filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.15));
+}
+.pd-root.pd-theme-christmas .pd-theme-decor span { opacity: 0.22; }
+.pd-root.pd-theme-halloween .pd-theme-decor span { opacity: 0.18; }
+.pd-theme-decor .d1 { top: 44px; left: 16px; font-size: clamp(40px, 5vw, 90px); }
+.pd-theme-decor .d2 { top: 44px; right: 18px; font-size: clamp(34px, 4vw, 72px); }
+.pd-theme-decor .d3 { bottom: 18px; left: 24px; font-size: clamp(34px, 4vw, 72px); }
+.pd-theme-decor .d4 { bottom: 24px; right: 24px; font-size: clamp(34px, 4vw, 72px); }
+.pd-theme-decor .d5 { top: 42%; right: 1.5%; font-size: clamp(22px, 2.8vw, 48px); }
+.pd-theme-decor .d6 { top: 8%; left: 48%; font-size: clamp(20px, 2.4vw, 42px); }
+.pd-theme-decor .d7 { top: 16%; left: 7%; font-size: clamp(22px, 2.8vw, 52px); }
+.pd-theme-decor .d8 { top: 64%; left: 1.5%; font-size: clamp(20px, 2.6vw, 44px); }
+.pd-theme-decor .d9 { top: 72%; right: 8%; font-size: clamp(20px, 2.6vw, 44px); }
+.pd-theme-decor .d10 { bottom: 12%; left: 46%; font-size: clamp(20px, 2.4vw, 40px); }
+.pd-theme-decor .d11 { top: 34%; left: 1.5%; font-size: clamp(18px, 2.2vw, 38px); }
+.pd-theme-decor .d12 { top: 42px; left: 46%; font-size: clamp(26px, 3.2vw, 58px); opacity: 0.12; }
+.pd-theme-decor .d13 { top: 22%; right: 6%; font-size: clamp(22px, 2.8vw, 48px); }
+.pd-theme-decor .d14 { bottom: 34%; right: 2%; font-size: clamp(20px, 2.4vw, 42px); }
+.pd-theme-decor .d15 { bottom: 30%; left: 6%; font-size: clamp(20px, 2.4vw, 42px); }
+.pd-theme-decor .d16 { top: 54%; left: 48%; font-size: clamp(18px, 2vw, 36px); opacity: 0.1; }
+.pd-theme-decor .d17 { top: 10%; right: 18%; font-size: clamp(18px, 2.2vw, 38px); }
+.pd-theme-decor .d18 { bottom: 8%; right: 42%; font-size: clamp(20px, 2.4vw, 42px); }
+.pd-theme-decor .d19 { top: 78%; left: 16%; font-size: clamp(18px, 2.2vw, 38px); }
+.pd-theme-decor .d20 { top: 6%; left: 20%; font-size: clamp(18px, 2.2vw, 38px); }
+
+/* 主题化组件皮肤 */
+.pd-root.pd-theme-halloween .pd-header,
+.pd-root.pd-theme-christmas .pd-header { border-bottom-color: var(--pd-border); }
+.pd-root.pd-theme-halloween .pd-brand-text { color: #ffe8d2; text-shadow: 0 0 18px rgba(255, 150, 70, 0.25); }
+.pd-root.pd-theme-christmas .pd-brand-text { color: #eafff2; text-shadow: 0 0 18px rgba(120, 220, 160, 0.25); }
+.pd-root.pd-theme-halloween .pd-phase { color: #ffbf7a; }
+.pd-root.pd-theme-christmas .pd-phase { color: #8fe6b3; }
+.pd-root.pd-theme-christmas .pd-corner { color: #e6f7ec; }
+.pd-root.pd-theme-halloween .pd-board-row,
+.pd-root.pd-theme-christmas .pd-board-row {
+  background: color-mix(in srgb, var(--pd-card) 70%, transparent);
+  border-left-color: var(--pd-accent);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.05), 0 8px 24px rgba(0,0,0,0.2);
+}
+.pd-root.pd-theme-halloween .pd-night-step,
+.pd-root.pd-theme-halloween .pd-step {
+  background: linear-gradient(135deg, rgba(255, 140, 50, 0.2), rgba(140, 70, 200, 0.16));
+  border-color: rgba(255, 160, 90, 0.42);
+}
+.pd-root.pd-theme-christmas .pd-night-step,
+.pd-root.pd-theme-christmas .pd-step {
+  background: linear-gradient(135deg, rgba(80, 200, 130, 0.2), rgba(224, 90, 90, 0.14));
+  border-color: rgba(140, 230, 170, 0.42);
+}
+.pd-root.pd-theme-halloween .pd-night-popup,
+.pd-root.pd-theme-halloween .pd-timer,
+.pd-root.pd-theme-halloween .pd-reveal,
+.pd-root.pd-theme-halloween .pd-rg {
+  background: color-mix(in srgb, var(--pd-card) 88%, transparent);
+  border-color: var(--pd-border);
+}
+.pd-root.pd-theme-christmas .pd-night-popup,
+.pd-root.pd-theme-christmas .pd-timer,
+.pd-root.pd-theme-christmas .pd-reveal,
+.pd-root.pd-theme-christmas .pd-rg {
+  background: color-mix(in srgb, var(--pd-card) 88%, transparent);
+  border-color: var(--pd-border);
+}
+.pd-root.pd-theme-halloween .pd-win-text { color: #ffd08a; text-shadow: 0 0 34px rgba(255, 140, 50, 0.45), 0 6px 24px rgba(0,0,0,0.6); }
+.pd-root.pd-theme-christmas .pd-win-text { color: #ffe7a3; text-shadow: 0 0 34px rgba(120, 220, 160, 0.35), 0 6px 24px rgba(0,0,0,0.6); }
+.pd-root.pd-theme-halloween .pd-seat { background: rgba(40, 20, 34, 0.78); border-color: rgba(255, 150, 80, 0.2); }
+.pd-root.pd-theme-christmas .pd-seat { background: rgba(16, 45, 30, 0.8); border-color: rgba(120, 220, 160, 0.22); box-shadow: 0 10px 28px rgba(0,0,0,0.25), inset 0 0 0 1px rgba(255, 215, 120, 0.06); }
+.pd-root.pd-theme-halloween .pd-seat-no { background: linear-gradient(135deg, #ff9a3c, #ff5e1a); color: #1a0b12; }
+.pd-root.pd-theme-christmas .pd-seat-no { background: linear-gradient(135deg, #4fd18a, #e05a5a); color: #0d1a12; }
+.pd-root.pd-theme-christmas .pd-brand-logo { filter: drop-shadow(0 0 10px rgba(120, 220, 160, 0.35)); }
+@media (prefers-reduced-motion: reduce) {
+  .pd-snowflake, .pd-garland-item { animation: none !important; }
 }
 
 .pd-header {
@@ -503,6 +694,28 @@ watch(() => props.view, () => nextTick(scheduleFit))
 }
 .pd-brand-logo {
   filter: drop-shadow(0 0 12px rgba(255, 170, 60, 0.5));
+}
+.pd-theme-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: clamp(13px, 1.1vw, 18px);
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.pd-theme-badge-xmas {
+  color: #f3fff7;
+  background: linear-gradient(135deg, rgba(60, 170, 110, 0.35), rgba(224, 90, 90, 0.28));
+  border-color: rgba(140, 230, 170, 0.55);
+  box-shadow: 0 0 18px rgba(120, 220, 160, 0.25);
+}
+.pd-theme-badge-halloween {
+  color: #fff0dd;
+  background: linear-gradient(135deg, rgba(255, 122, 24, 0.35), rgba(140, 60, 180, 0.28));
+  border-color: rgba(255, 170, 90, 0.55);
 }
 .pd-meta {
   display: flex;
@@ -980,14 +1193,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
   gap: 4px;
   font-size: clamp(16px, 1.6vw, 24px);
 }
-.pd-halloween .pd-seat {
-  background: rgba(40, 20, 34, 0.75);
-  border-color: rgba(255, 150, 80, 0.18);
-}
-.pd-halloween .pd-seat-no {
-  background: linear-gradient(135deg, #ff9a3c, #ff5e1a);
-  color: #1a0b12;
-}
+
 
 /* 结算回顾 */
 .pd-reveal {

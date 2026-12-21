@@ -31,7 +31,8 @@ export class GuardRole extends BaseRole {
   scoreRules(state: GameState, player: { name: string; role: string; mark: Record<string, unknown> }): ScoreEntry[] {
     const entries: ScoreEntry[] = []
     const m = player.mark
-    if (m.guardHitCount) entries.push({ reason: "守中", delta: (m.guardHitCount as number) * 0.5 })
+    const guardHitDelta = state.themeId === "christmas" ? 1 : 0.5
+    if (m.guardHitCount) entries.push({ reason: "守中", delta: (m.guardHitCount as number) * guardHitDelta })
     if (m.guardSameSaveKill) entries.push({ reason: "同守同救", delta: -0.5 })
     return entries
   }

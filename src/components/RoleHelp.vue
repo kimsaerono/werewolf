@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue"
 import { roleAvatar } from "@/assets/roles"
-import { themeRoleEmoji, themeRoleShortName, themeText } from "@/composables/useTheme"
+import { themeRoleEmoji, themeRoleShortName, themeText, useTheme } from "@/composables/useTheme"
 
 const props = defineProps<{ roles: string[] }>()
 
 const open = ref(false)
+const { themeId } = useTheme()
+const guardHitScoreText = computed(() => (themeId.value === "christmas" ? "守中+1" : "守中+0.5"))
 
 /** 每个角色：玩法 + 计分（与 recalcScore 最新逻辑一致） */
 const ROLE_INFO: Record<string, { play: string; score: string }> = {
@@ -205,7 +207,7 @@ const shownRoles = computed(() => {
           <div class="rh-body">
             <div class="rh-name" :title="r">{{ themeRoleShortName(r) }}</div>
             <div class="rh-play">{{ themeText(ROLE_INFO[r]?.play || "") }}</div>
-            <div class="rh-score">💯 {{ themeText(ROLE_INFO[r]?.score || "") }}</div>
+            <div class="rh-score">💯 {{ themeText(r === "守卫" ? `守中${guardHitScoreText.replace("守中", "")}｜同守同救-0.5` : (ROLE_INFO[r]?.score || "")) }}</div>
           </div>
         </div>
       </div>
