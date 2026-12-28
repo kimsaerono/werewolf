@@ -178,6 +178,52 @@ describe("buildPublicView · 阶段", () => {
   })
 })
 
+describe("buildPublicView · 平安夜", () => {
+  it("白天 + 最近天亮无死亡 → dawnPeace=true、dawnDeaths 为空", () => {
+    const s = mk(["A", "B", "C"], ["狼人", "预言家", "平民"], {
+      phase: "day",
+      round: 2,
+      flow: [{ night: 2, label: "天亮", target: "", detail: "平安夜" }],
+    })
+    const view = buildPublicView(s, emptyLive, "classic")
+    expect(view.dawnPeace).toBe(true)
+    expect(view.dawnDeaths).toEqual([])
+  })
+
+  it("白天 + 最近天亮有死亡 → dawnPeace=false、dawnDeaths 正常", () => {
+    const s = mk(["A", "B", "C"], ["狼人", "预言家", "平民"], {
+      phase: "day",
+      round: 2,
+      flow: [{ night: 2, label: "天亮", target: "C" }],
+    })
+    const live: LiveStageLike = { ...emptyLive, lastDawnDeaths: ["C"] }
+    const view = buildPublicView(s, live, "classic")
+    expect(view.dawnPeace).toBe(false)
+    expect(view.dawnDeaths).toEqual([{ no: 3, name: "C" }])
+  })
+
+  it("夜晚 → dawnPeace=false", () => {
+    const s = mk(["A", "B"], ["狼人", "平民"], {
+      phase: "night",
+      round: 1,
+      flow: [{ night: 1, label: "天亮", target: "", detail: "平安夜" }],
+    })
+    expect(buildPublicView(s, emptyLive, "classic").dawnPeace).toBe(false)
+  })
+
+  it("取最近一次天亮：旧的平安夜不影响后续有死亡的白天", () => {
+    const s = mk(["A", "B", "C"], ["狼人", "预言家", "平民"], {
+      phase: "day",
+      round: 3,
+      flow: [
+        { night: 1, label: "天亮", target: "", detail: "平安夜" },
+        { night: 2, label: "天亮", target: "C" },
+      ],
+    })
+    expect(buildPublicView(s, emptyLive, "classic").dawnPeace).toBe(false)
+  })
+})
+
 describe("buildPublicView · 结算回顾", () => {
   it("由历史记录输出胜负 / 座位阵营 / 女巫用药 / 验人", () => {
     const rec = {

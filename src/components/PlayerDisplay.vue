@@ -479,6 +479,10 @@ watch(() => props.view, () => nextTick(scheduleFit))
               </span>
             </div>
           </div>
+          <div v-else-if="view.dawnPeace" class="pd-rand pd-peace">
+            <div class="pd-deaths-label pd-peace-label">🌅 昨夜</div>
+            <div class="pd-rand-num pd-peace-num">平安夜</div>
+          </div>
         </div>
       </template>
       </div>
@@ -1294,6 +1298,21 @@ watch(() => props.view, () => nextTick(scheduleFit))
   white-space: nowrap;
 }
 .pd-death-item {
+  white-space: nowrap;
+}
+
+/* 平安夜：沿用发言/死讯号码卡片版式，绿色调表示无事发生 */
+.pd-peace {
+  background: linear-gradient(135deg, rgba(70, 200, 120, 0.18), rgba(30, 140, 90, 0.14));
+  border-color: rgba(90, 220, 150, 0.42);
+  text-align: center;
+}
+.pd-peace-label {
+  color: #b6f0cf;
+}
+.pd-peace-num {
+  color: #7df5b4;
+  font-size: clamp(48px, 6vw, 250px);
   white-space: nowrap;
 }
 

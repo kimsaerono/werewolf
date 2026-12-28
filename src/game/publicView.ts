@@ -205,6 +205,8 @@ export interface PublicView {
   randNo: number | null
   lastWords: { show: boolean; running: boolean; left: number; name: string }
   dawnDeaths: { no: number; name: string }[]
+  /** 白天且昨夜为平安夜（最近一次「天亮」流程 target 为空） */
+  dawnPeace: boolean
   win: { camp: string; text: string; reason: string } | null
   /** 结算 / 等待下一局的精简回顾 */
   reveal: RevealData | null
@@ -735,6 +737,12 @@ export function buildPublicView(
       ? live.lastDawnDeaths.map((n) => seatOf(n, state))
       : []
 
+  // 平安夜：以持久化的「天亮」流程为准（target 为空且 detail 为平安夜），
+  // 不受法官端瞬时数组 undo/redo 清空影响。
+  const lastDawn = [...state.flow].reverse().find((f) => f.label === "天亮")
+  const dawnPeace =
+    mode === "playing" && state.phase === "day" && !!lastDawn && lastDawn.target === ""
+
   const win =
     finished && state.winCamp
       ? { camp: state.winCamp, text: winTextOf(state.winCamp), reason: state.winReason || "" }
@@ -775,6 +783,7 @@ export function buildPublicView(
       name: live.lastWordsName,
     },
     dawnDeaths,
+    dawnPeace,
     win,
     reveal,
   }
