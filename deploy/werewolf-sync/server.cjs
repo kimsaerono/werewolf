@@ -832,8 +832,21 @@ async function appendMonthGame(token, body) {
   const { sheetId } = await ensureSheet(token, title, initMonthTab)
   const rows = await readValues(token, sheetId, `A1:${colToLetters(L.cols)}${RECORD_READ_LIMIT}`)
   let nextRow = lastDataRow(rows) + 1
-  // 布局 G 无表头：空表时从第 1 行开始
+  // 布局 G 无表头：空表时从第 1 行开始；非空表在顶部插入 2 行实现倒序（最新在上）
   if (LAYOUT === "G" && nextRow === 2) nextRow = 1
+  if (LAYOUT === "G" && nextRow > 1) {
+    if (lastDataRow(rows) + 2 > RECORD_READ_LIMIT) throw new Error(`复盘表已写满（${RECORD_READ_LIMIT} 行），请扩容或归档后重试`)
+    const ins = await fetchJson(
+      `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/insert_dimension_range`,
+      {
+        method: "POST",
+        headers: authHeaders(token),
+        body: JSON.stringify({ dimension: { sheetId, majorDimension: "ROWS", startIndex: 0, endIndex: 2 } }),
+      },
+    )
+    if (ins.code && ins.code !== 0) throw new Error("顶部插入复盘行失败: " + ins.code + " " + (ins.msg || ""))
+    nextRow = 1
+  }
   if (nextRow > RECORD_READ_LIMIT) throw new Error(`复盘表已写满（${RECORD_READ_LIMIT} 行），请扩容或归档后重试`)
   // 写入：布局 G 双行，其他布局单行
   let titleRow, bodyRow
