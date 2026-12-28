@@ -772,6 +772,24 @@ describe("结算", () => {
     expect(st.finished).toBe(true)
     expect(finishGameAuto(st)).toContain("重复")
   })
+
+  it("结算日志写入结果与原因，且位于结算完成行之前", () => {
+    const st = setup()
+    st.winCamp = "wolf"
+    st.winReason = "所有狼人已出局"
+    st.players.filter((p) => p.role !== "狼人").forEach((p) => (p.alive = false))
+    expect(finishGameAuto(st)).toBeNull()
+    const resultIdx = st.globalLog.findIndex((l) => l.includes("🏆 本局结果：狼人胜利（所有狼人已出局）"))
+    const finishIdx = st.globalLog.findIndex((l) => l.includes("🏁一键完整结算完成"))
+    expect(resultIdx).toBeGreaterThanOrEqual(0)
+    expect(finishIdx).toBeGreaterThan(resultIdx)
+  })
+
+  it("提前结束结算日志写入强制原因", () => {
+    const st = setup()
+    expect(finishGameAuto(st, { camp: "good", reason: "屠边" })).toBeNull()
+    expect(st.globalLog.some((l) => l.includes("🏆 本局结果：好人胜利（屠边）"))).toBe(true)
+  })
 })
 
 describe("玩家管理", () => {

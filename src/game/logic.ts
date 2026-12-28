@@ -2414,6 +2414,13 @@ export function finishGameAuto(state: GameState, forced?: { camp: WinCamp; reaso
   }
   const forcedTag = forcedReason ? `（提前结束：${forcedReason}）` : ""
   const comebackTag = state.comeback ? "【绝地翻盘】" : ""
+  const resultReason = forcedReason || state.winReason || "胜负已判定"
+  const resultText =
+    state.winCamp === "wolf" ? "狼人胜利"
+    : state.winCamp === "third" ? "第三方胜利"
+    : state.winCamp === "draw" ? "平局"
+    : "好人胜利"
+  pushGlobalLog(state, `🏆 本局结果：${resultText}（${resultReason}）`)
   pushGlobalLog(state, `🏁一键完整结算完成：${comebackTag}${WIN_TEXT[state.winCamp]}${forcedTag}，各玩家本轮分已固化到总分`)
   return null
 }

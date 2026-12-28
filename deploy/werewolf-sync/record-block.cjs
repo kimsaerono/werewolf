@@ -107,6 +107,46 @@ function gameRow(payload, layoutName) {
   return row
 }
 
+const GREEN_SCORE_COLOR = "#00B050"
+
+/** 左栏内容行列表：正分玩家行带绿色局部样式 */
+function leftBodyLines(payload) {
+  payload = payload || {}
+  const judgeName = (payload.judge && payload.judge.name) || "-"
+  const lines = []
+  lines.push({ text: `🃏 板子：${payload.boardFinal || payload.board || "-"}` })
+  lines.push({ text: `⚔️ 胜负：${payload.winner || "-"}` })
+  lines.push({ text: `📋 原因：${payload.reason || "-"}` })
+  lines.push({ text: `🧑‍⚖️ 法官：${judgeName}` })
+  const honors = [
+    payload.mvp ? `MVP:${payload.mvp}` : "",
+    payload.svp ? `SVP:${payload.svp}` : "",
+    payload.beiguo ? `背锅侠:${payload.beiguo}` : "",
+  ].filter(Boolean)
+  if (honors.length) lines.push({ text: `🏅 荣誉：${honors.join("　")}` })
+  const players = payload.players || []
+  if (players.length) {
+    lines.push({ text: "" })
+    lines.push({ text: "🎯 玩家积分" })
+    for (const p of players) {
+      const score = p.base + p.skill + p.vote
+      const line = ` ${p.no}.${p.name}(${p.role}) ${fmtScore(score)}`
+      lines.push(score > 0 ? { text: line, segmentStyle: { foreColor: GREEN_SCORE_COLOR } } : { text: line })
+    }
+  }
+  return lines
+}
+
+/** 左栏富文本片段（飞书 V2 segmentStyle 写入格式） */
+function leftBodySegments(payload) {
+  const lines = leftBodyLines(payload)
+  return lines.map((line, i) => {
+    const seg = { text: line.text + (i < lines.length - 1 ? "\n" : ""), type: "text" }
+    if (line.segmentStyle) seg.segmentStyle = line.segmentStyle
+    return seg
+  })
+}
+
 /** 单局双行数据（标题行+内容行） */
 function gameRows(payload, layoutName) {
   payload = payload || {}
@@ -114,39 +154,18 @@ function gameRows(payload, layoutName) {
   const s = L.slots
   const d = payload.date
   const g = payload.gameId
-  // 提取局数：从 gameId 解析 "第N局" 或 "第N局 · 日期"
-  let ju = ""
-  if (g) {
-    const m = String(g).match(/第(\d+)局/)
-    if (m) ju = `第${m[1]}局`
-  }
   const judgeName = (payload.judge && payload.judge.name) || "-"
   const winCamp = payload.winner || "-"
-  const timePart = d ? d.replace(" ", " ") : "-"
+  const hhmm = d ? String(d).match(/\d{1,2}:\d{2}(?::\d{2})?/) : null
+  const timeOnly = hhmm ? `${hhmm[0]}  ` : ""
   // 标题行尾部埋 #gameId 标记：供同步幂等去重与回滚定位（旧数据无标记时仍可按时间+第N局匹配）
   const marker = g ? `  ｜ #${g}` : ""
-  const titleText = `${timePart}  ${ju}  🧑‍⚖️ 法官：${judgeName}  ${winCamp}${marker}`.trim()
+  const titleText = `${timeOnly}🧑‍⚖️ 法官：${judgeName}  ${winCamp}${marker}`.trim()
   const titleRow = new Array(L.cols).fill("")
   titleRow[s.title] = titleText
 
   // 内容行：左(A:B)=板子/胜负/原因/法官/荣誉+玩家积分；右(C:E)=对局日志
-  const left = []
-  left.push(`🃏 板子：${payload.boardFinal || payload.board || "-"}`)
-  left.push(`⚔️ 胜负：${payload.winner || "-"}`)
-  left.push(`📋 原因：${payload.reason || "-"}`)
-  left.push(`🧑‍⚖️ 法官：${judgeName}`)
-  const honors = [
-    payload.mvp ? `MVP:${payload.mvp}` : "",
-    payload.svp ? `SVP:${payload.svp}` : "",
-    payload.beiguo ? `背锅侠:${payload.beiguo}` : "",
-  ].filter(Boolean)
-  if (honors.length) left.push(`🏅 荣誉：${honors.join("　")}`)
-  const players = payload.players || []
-  if (players.length) {
-    left.push("")
-    left.push("🎯 玩家积分")
-    for (const p of players) left.push(` ${p.no}.${p.name}(${p.role}) ${fmtScore(p.base + p.skill + p.vote)}`)
-  }
+  const left = leftBodyLines(payload).map((l) => l.text)
   const lg = payload.logLines || []
   const right = []
   if (lg.length) {
@@ -189,4 +208,4 @@ function rowToCsv(row) {
   return row.map(csvCell).join(",")
 }
 
-module.exports = { LAYOUTS, DEFAULT_LAYOUT, layoutFor, monthKeyOf, monthTabTitle, fmtScore, headerRow, gameRow, gameRows, headerMerges, rowMerges, titleMergesFor, csvCell, rowToCsv }
+module.exports = { LAYOUTS, DEFAULT_LAYOUT, layoutFor, monthKeyOf, monthTabTitle, fmtScore, headerRow, gameRow, gameRows, leftBodyLines, leftBodySegments, headerMerges, rowMerges, titleMergesFor, csvCell, rowToCsv }

@@ -23,7 +23,7 @@
 const http = require("http")
 const fs = require("fs")
 const path = require("path")
-const { layoutFor, headerRow, gameRow, gameRows, monthTabTitle, headerMerges, rowMerges, titleMergesFor } = require("./record-block.cjs")
+const { layoutFor, headerRow, gameRow, gameRows, leftBodySegments, monthTabTitle, headerMerges, rowMerges, titleMergesFor } = require("./record-block.cjs")
 const {
   quarterKeyOf,
   quarterLater,
@@ -264,6 +264,15 @@ async function fetchGroupMembers(token) {
 }
 
 // ===== 通用表格读写 =====
+/** 拍平单元格值：富文本片段数组 / {text} / 普通字符串统一为纯文本 */
+function cellPlainText(v) {
+  if (v == null) return ""
+  if (typeof v === "string" || typeof v === "number") return String(v)
+  if (Array.isArray(v)) return v.map(cellPlainText).join("")
+  if (typeof v === "object" && typeof v.text === "string") return v.text
+  return String(v)
+}
+
 async function readValues(token, sheetId, range) {
   const url = `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/values/${sheetId}!${range}`
   const rr = await fetchJson(url, { headers: { Authorization: `Bearer ${token}` } })
@@ -309,11 +318,22 @@ async function writeValues(token, sheetId, startCell, values) {
   if (res.code && res.code !== 0) throw new Error("写值失败: " + res.code + " " + (res.msg || ""))
 }
 
+/** 写入带局部样式（segmentStyle）的富文本单元格（PUT /values） */
+async function writeRichCell(token, sheetId, cell, segments) {
+  const url = `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/values`
+  const res = await fetchJson(url, {
+    method: "PUT",
+    headers: authHeaders(token),
+    body: JSON.stringify({ valueRange: { range: `${sheetId}!${cell}:${cell}`, values: [[segments]] } }),
+  })
+  if (res.code && res.code !== 0) throw new Error("写富文本失败: " + res.code + " " + (res.msg || ""))
+}
+
 /** 找最后一行有数据的行号（1 起），空表返回 1 */
 function lastDataRow(values) {
   for (let i = values.length - 1; i >= 0; i--) {
     const v = values[i]
-    if (v && v.some((x) => x !== null && x !== undefined && String(x).trim() !== "")) return i + 1
+    if (v && v.some((x) => x !== null && x !== undefined && cellPlainText(x).trim() !== "")) return i + 1
   }
   return 1
 }
@@ -427,7 +447,7 @@ async function initMonthTab(token, sheetId, title) {
           method: "PUT",
           headers: authHeaders(token),
           body: JSON.stringify({
-            dimension: { sheetId, majorDimension: "ROWS", startIndex: 1, endIndex: 2 },
+            dimension: { sheetId, majorDimension: "ROWS", startIndex: 1, endIndex: 1 },
             dimensionProperties: { fixedSize: 30 },
           }),
         },
@@ -501,12 +521,12 @@ async function initSeasonsTab(token, sheetId) {
  * 判断某个 A 列单元格是否属于该 gameId。
  * 旧 14 列布局：A 列整格就是 gameId；
  * 卡片块布局 F：A 列整格是「🎮 第1局｜2026/9/28\n🃏 板子…」多行合并块；
- * 卡片块布局 G：标题行 A 列是「2026/9/28  第1局  🧑‍⚖️ 法官：…」。
+ * 卡片块布局 G：标题行 A 列是「HH:mm  🧑‍⚖️ 法官：…  ｜ #gameId」。
  * 因此不能整格全等比较，只能在首行内按 token 匹配，并用数字边界避免
  * 「第1局」误配到「第11局」「第21局」。
  */
 function cellHasGameId(cell, gameId) {
-  const text = String(cell == null ? "" : cell)
+  const text = cellPlainText(cell)
   const g = String(gameId == null ? "" : gameId).trim()
   if (!g) return false
   if (text.trim() === g) return true
@@ -545,7 +565,7 @@ function locateGameRowIndex(rows, body, layoutName) {
   for (let i = 0; i < rows.length; i++) {
     const cell = rows[i] && rows[i][0]
     if (gameId && cellHasGameId(cell, gameId)) return i + 1
-    const firstLine = String(cell == null ? "" : cell).split("\n")[0]
+    const firstLine = cellPlainText(cell).split("\n")[0]
     if (dateText && ju && firstLine.includes(dateText) && firstLine.includes(`第${ju}局`)) return i + 1
   }
   return null
@@ -737,7 +757,7 @@ async function decorateGameRow(token, sheetId, titleRow, bodyRow, layoutName) {
           method: "PUT",
           headers: authHeaders(token),
           body: JSON.stringify({
-            dimension: { sheetId, majorDimension: "ROWS", startIndex: titleRow, endIndex: titleRow + 1 },
+            dimension: { sheetId, majorDimension: "ROWS", startIndex: titleRow, endIndex: titleRow },
             dimensionProperties: { fixedSize: 36 },
           }),
         }),
@@ -795,7 +815,7 @@ async function autoSizeRowEstimate(token, sheetId, row, isTitleRow = false) {
   const data = rows[0] || []
   let lines = 1
   for (let i = 0; i < data.length; i++) {
-    const cell = data[i] == null ? "" : String(data[i])
+    const cell = cellPlainText(data[i])
     if (!cell) continue
     const colPx = contentWidthFor(L, i)
     const charsPerLine = Math.max(4, Math.floor((colPx * 1.15) / 16)) // 11pt 中文约 16px/字，含间隙
@@ -809,7 +829,7 @@ async function autoSizeRowEstimate(token, sheetId, row, isTitleRow = false) {
     method: "PUT",
     headers: authHeaders(token),
     body: JSON.stringify({
-      dimension: { sheetId, majorDimension: "ROWS", startIndex: row, endIndex: row + 1 },
+      dimension: { sheetId, majorDimension: "ROWS", startIndex: row, endIndex: row },
       dimensionProperties: { fixedSize: px },
     }),
   })
@@ -856,12 +876,22 @@ async function appendMonthGame(token, body) {
     const [tRow, bRow] = gameRows(body, LAYOUT)
     titleRow = nextRow
     bodyRow = nextRow + 1
-    await writeValues(token, sheetId, `A${titleRow}`, [tRow, bRow])
+    await writeValues(token, sheetId, `A${titleRow}`, [tRow])
+    await writeValues(token, sheetId, `A${bodyRow}`, [[bRow[L.slots.left] || ""]])
+    await writeValues(token, sheetId, `C${bodyRow}`, [[bRow[L.slots.right] || ""]])
   } else {
     titleRow = nextRow
     await writeValues(token, sheetId, `A${titleRow}`, [gameRow(body, LAYOUT)])
   }
   await decorateGameRow(token, sheetId, titleRow, bodyRow, LAYOUT)
+  if (LAYOUT === "G" && bodyRow) {
+    try {
+      await writeRichCell(token, sheetId, `A${bodyRow}`, leftBodySegments(body))
+    } catch (e) {
+      const [, bRow] = gameRows(body, LAYOUT)
+      await writeValues(token, sheetId, `A${bodyRow}`, [[bRow[L.slots.left] || ""]])
+    }
+  }
 }
 
 // ===== 更新积分排名 =====
@@ -1343,9 +1373,13 @@ module.exports = {
   STEP_JOURNAL,
   readValues,
   writeValues,
+  writeRichCell,
+  cellPlainText,
+  monthTabInsertIndex,
   addSheet,
   ensureSheet,
   initMonthTab,
   decorateGameRow,
   autoSizeRowEstimate,
+  appendMonthGame,
 }
