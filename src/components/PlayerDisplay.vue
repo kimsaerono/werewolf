@@ -13,6 +13,9 @@ import { roleAvatar } from "@/assets/roles"
  */
 const props = defineProps<{ view: PublicView }>()
 
+const qrSrc = `${import.meta.env.BASE_URL}飞书20261225-152540.png`
+const qrOpen = ref(false)
+
 const phaseLabel = computed(() => {
   switch (props.view.phase) {
     case "idle":
@@ -72,6 +75,15 @@ const isChristmas = computed(() => props.view.themeId === "christmas")
 const night = computed(() => props.view.night)
 const d = computed(() => (night.value ? night.value.detail : null))
 
+// 顶部居中的当前步骤徽标：白天取 view.step（如「报验人」），夜间取 view.night（如「预言家验人」）
+const stepBanner = computed(() => {
+  const v = props.view
+  if (v.covered || v.reveal) return null
+  if (v.night && d.value) return { emoji: v.night.emoji, label: v.night.label }
+  if (v.mode !== "idle" && v.step) return { emoji: v.step.emoji, label: v.step.label }
+  return null
+})
+
 // 夜间当前睁眼角色对应座位号 → 角色 id（仅这些座位叠加角色背景，避免泄露其它角色）
 const actorMap = computed(() => {
   const m = new Map<number, string>()
@@ -126,16 +138,24 @@ function applyFit(): void {
   const root = rootRef.value
   const fit = fitRef.value
   if (!root || !fit) return
-  const pad = 30
-  const availW = root.clientWidth - pad * 2
-  const availH = root.clientHeight - pad
-  // scrollWidth/Height 反映的是缩放前的真实布局尺寸，transform 不影响它们，可安全测量。
-  const contentW = fit.scrollWidth
-  const contentH = fit.scrollHeight
-  if (!availW || !availH || !contentW || !contentH) return
-  const scale = Math.min(1, availW / contentW, availH / contentH)
-  const offsetY = Math.max(0, (availH - contentH * scale) / 2)
+  const padY = 16
+  const availW = root.clientWidth
+  const availH = root.clientHeight - padY
+  if (!availW || !availH) return
+  fit.style.width = ""
+  fit.style.left = ""
+  const baseH = fit.scrollHeight
+  if (!baseH) return
+  const scale = Math.min(1, availH / baseH)
+  const logicalW = availW / scale
+  const logicalLeft = (availW - logicalW) / 2
+  fit.style.width = `${logicalW}px`
+  fit.style.left = `${logicalLeft}px`
+  const finalH = fit.scrollHeight
+  const offsetY = Math.max(0, (availH - finalH * scale) / 2)
   fitStyle.value = {
+    width: `${logicalW}px`,
+    left: `${logicalLeft}px`,
     transform: `translateY(${offsetY}px) scale(${scale})`,
     transformOrigin: "top center",
   }
@@ -225,6 +245,10 @@ watch(() => props.view, () => nextTick(scheduleFit))
           >⚔️ {{ winModeLabel }}</span
         >
       </div>
+      <div v-if="stepBanner" class="pd-step pd-step-top">
+        <span class="pd-step-emoji">{{ stepBanner.emoji }}</span>
+        <span class="pd-step-label">{{ stepBanner.label }}</span>
+      </div>
       <div class="pd-header-right">
         <div class="pd-corner">
           <span v-if="view.dateLabel" class="pd-corner-item">🗓 {{ view.dateLabel }}</span>
@@ -240,8 +264,8 @@ watch(() => props.view, () => nextTick(scheduleFit))
    
 
     <main class="pd-main">
-      <!-- 板子：按阵营分行展示角色与数量，绝对定位在左上角 -->
-      <div v-if="!view.reveal && view.boardGroups?.length" class="pd-board">
+      <div class="pd-flow" :class="{ 'pd-flow-solo': view.covered || view.reveal || view.mode === 'idle' }">
+      <div v-if="!view.reveal && !view.covered && view.mode !== 'idle' && view.boardGroups?.length" class="pd-board">
         <div
           v-for="g in view.boardGroups"
           :key="g.camp"
@@ -260,13 +284,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
           </span>
         </div>
       </div>
-
-      <!-- 夜间步骤大标题：步骤信息在最上 -->
-      <div v-if="!view.covered && !view.reveal && view.night && d" class="pd-night-step">
-        <span class="pd-night-emoji">{{ view.night.emoji }}</span>
-        <span class="pd-night-label">{{ view.night.label }}</span>
-      </div>
-
+      <div class="pd-flow-main">
       <!-- 1) 一键遮挡 -->
       <section v-if="view.covered" class="pd-center pd-night">
         <div class="pd-big-emoji">🙈</div>
@@ -430,11 +448,6 @@ watch(() => props.view, () => nextTick(scheduleFit))
 
       <!-- 3c) 白天：步骤 + 计时 + 死讯 + 座位墙 -->
       <template v-else>
-        <div v-if="view.step" class="pd-step">
-          <span class="pd-step-emoji">{{ view.step.emoji }}</span>
-          <span class="pd-step-label">{{ view.step.label }}</span>
-        </div>
-
         <div class="pd-timers">
           <div v-if="view.speech.running" class="pd-timer">
             <div class="pd-timer-label">🗣️ 发言倒计时</div>
@@ -450,19 +463,26 @@ watch(() => props.view, () => nextTick(scheduleFit))
             </div>
           </div>
           <div v-if="view.randNo != null" class="pd-rand">
-            <div class="pd-rand-label">🎲 发言从</div>
+            <div class="pd-rand-label">🎲 开始发言</div>
             <div class="pd-rand-num">{{ view.randNo }} 号</div>
-            <div class="pd-rand-label">开始</div>
+          </div>
+          <div v-if="view.dawnDeaths.length" class="pd-rand pd-deaths">
+            <div class="pd-deaths-label">☠️ 昨夜出局</div>
+            <div class="pd-rand-num pd-deaths-num">
+              <span v-for="(dd, i) in view.dawnDeaths" :key="dd.name" class="pd-death-item">
+                {{ dd.no || "?" }} 号<span v-if="i < view.dawnDeaths.length - 1">、</span>
+              </span>
+            </div>
+            <div class="pd-deaths-names">
+              <span v-for="(dd, i) in view.dawnDeaths" :key="dd.name" class="pd-death-item">
+                {{ dd.name }}<span v-if="i < view.dawnDeaths.length - 1">、</span>
+              </span>
+            </div>
           </div>
         </div>
-
-        <div v-if="view.dawnDeaths.length" class="pd-deaths">
-          ☠️ 昨夜出局：
-          <span v-for="(dd, i) in view.dawnDeaths" :key="dd.name" class="pd-death-item">
-            {{ dd.no || "?" }} 号 {{ dd.name }}<span v-if="i < view.dawnDeaths.length - 1">、</span>
-          </span>
-        </div>
       </template>
+      </div>
+      </div>
 
       <!-- 玩家座位墙：步骤信息之下 -->
       <div
@@ -486,12 +506,22 @@ watch(() => props.view, () => nextTick(scheduleFit))
           <div class="pd-seat-name">{{ s.name }}</div>
           <div v-if="actorRole(s.no)" class="pd-seat-role">{{ actorRole(s.no) }}</div>
           <div class="pd-seat-badges">
-            <span v-if="s.sheriff" class="pd-sheriff-badge">👑</span>
-            <span v-if="!s.alive" class="pd-dead-badge">☠️</span>
+            <span v-if="s.sheriff && s.alive" class="pd-sheriff-badge">👑</span>
           </div>
+          <div v-if="!s.alive" class="pd-seat-out">OUT</div>
         </div>
       </div>
     </main>
+    </div>
+
+    <div v-if="!view.covered" class="pd-join" @click="qrOpen = true">
+      <img class="pd-join-qr" :src="qrSrc" alt="飞书群二维码" />
+      <div class="pd-join-tip">📱 扫码加入飞书群</div>
+    </div>
+
+    <div v-if="qrOpen" class="pd-qr-modal" @click="qrOpen = false">
+      <img class="pd-qr-modal-img" :src="qrSrc" alt="飞书群二维码大图" @click.stop />
+      <div class="pd-qr-modal-tip">📱 扫码加入飞书群 · 点击任意处关闭</div>
     </div>
 
     <div v-if="autoCover" :key="coverNonce" class="pd-autocover" @animationend="endAutoCover">
@@ -514,13 +544,13 @@ watch(() => props.view, () => nextTick(scheduleFit))
   font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   transition: background 0.5s ease;
 }
-/* 一屏铺满的内容层：左右与底部留 30px 边距、顶部贴边；内容过高时由脚本整体等比缩小（见 applyFit） */
+/* 一屏铺满的内容层：左右贴边、底部留 16px；内容过高时由脚本整体等比缩小（见 applyFit） */
 .pd-fit {
   position: absolute;
   top: 0;
-  left: 30px;
-  width: calc(100% - 60px);
-  min-height: calc(100% - 30px);
+  left: 0;
+  width: 100%;
+  min-height: calc(100% - 16px);
   display: flex;
   flex-direction: column;
   will-change: transform;
@@ -597,7 +627,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
 }
 .pd-theme-decor span {
   position: absolute;
-  font-size: clamp(26px, 3.6vw, 64px);
+  font-size: clamp(28px, 3.92vw, 186px);
   opacity: 0.16;
   filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.15));
 }
@@ -664,8 +694,8 @@ watch(() => props.view, () => nextTick(scheduleFit))
 }
 .pd-root.pd-theme-halloween .pd-win-text { color: #ffd08a; text-shadow: 0 0 34px rgba(255, 140, 50, 0.45), 0 6px 24px rgba(0,0,0,0.6); }
 .pd-root.pd-theme-christmas .pd-win-text { color: #ffe7a3; text-shadow: 0 0 34px rgba(120, 220, 160, 0.35), 0 6px 24px rgba(0,0,0,0.6); }
-.pd-root.pd-theme-halloween .pd-seat { background: rgba(40, 20, 34, 0.78); border-color: rgba(255, 150, 80, 0.2); }
-.pd-root.pd-theme-christmas .pd-seat { background: rgba(16, 45, 30, 0.8); border-color: rgba(120, 220, 160, 0.22); box-shadow: 0 10px 28px rgba(0,0,0,0.25), inset 0 0 0 1px rgba(255, 215, 120, 0.06); }
+.pd-root.pd-theme-halloween .pd-seat { background: linear-gradient(180deg, #fff9f2, #ffe7d2); border-color: rgba(230, 130, 60, 0.45); }
+.pd-root.pd-theme-christmas .pd-seat { background: linear-gradient(180deg, #fbfffc, #dff5e6); border-color: rgba(80, 190, 130, 0.45); }
 .pd-root.pd-theme-halloween .pd-seat-no { background: linear-gradient(135deg, #ff9a3c, #ff5e1a); color: #1a0b12; }
 .pd-root.pd-theme-christmas .pd-seat-no { background: linear-gradient(135deg, #4fd18a, #e05a5a); color: #0d1a12; }
 .pd-root.pd-theme-christmas .pd-brand-logo { filter: drop-shadow(0 0 10px rgba(120, 220, 160, 0.35)); }
@@ -674,33 +704,42 @@ watch(() => props.view, () => nextTick(scheduleFit))
 }
 
 .pd-header {
+  position: relative;
   flex-shrink: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: clamp(14px, 2vw, 26px) 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  flex-wrap: wrap;
+  gap: clamp(8px, 1vw, 40px);
+  padding: clamp(8px, 1.1vw, 40px) clamp(8px, 1vw, 42px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01));
+  box-shadow: 0 10px 24px -18px rgba(0, 0, 0, 0.8);
+  margin-bottom: clamp(6px, 0.9vw, 37px);
 }
 .pd-brand {
+  grid-column: 1;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  min-width: 0;
+  gap: clamp(6px, 0.8vw, 32px);
   font-weight: 800;
   letter-spacing: 1px;
-  font-size: clamp(20px, 2.4vw, 34px);
+  font-size: clamp(28px, 3vw, 122px);
 }
 .pd-brand-logo {
+  font-size: 1.25em;
   filter: drop-shadow(0 0 12px rgba(255, 170, 60, 0.5));
 }
+.pd-brand-text { white-space: nowrap; }
 .pd-theme-badge {
   display: inline-flex;
   align-items: center;
-  padding: 6px 14px;
+  padding: 11px 24px;
   border-radius: 999px;
-  font-size: clamp(13px, 1.1vw, 18px);
+  font-size: clamp(24px, 2vw, 90px);
   font-weight: 800;
   letter-spacing: 0.5px;
   white-space: nowrap;
@@ -720,24 +759,29 @@ watch(() => props.view, () => nextTick(scheduleFit))
 .pd-meta {
   display: flex;
   align-items: center;
-  gap: clamp(10px, 1.4vw, 22px);
-  flex-wrap: wrap;
+  gap: clamp(8px, 1vw, 40px);
+  flex-wrap: nowrap;
+  white-space: nowrap;
   color: #b9c2d6;
-  font-size: clamp(14px, 1.3vw, 20px);
+  font-size: clamp(24px, 2.2vw, 100px);
 }
 .pd-header-right {
+  grid-column: 3;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: clamp(4px, 0.6vw, 10px);
+  min-width: 0;
+  gap: clamp(4px, 0.5vw, 20px);
 }
 /* 右上角：时间与赛季 */
 .pd-corner {
   display: flex;
   align-items: center;
-  gap: clamp(10px, 1.4vw, 22px);
+  gap: clamp(8px, 1vw, 40px);
+  flex-wrap: nowrap;
+  white-space: nowrap;
   color: #dbe3f4;
-  font-size: clamp(15px, 1.4vw, 22px);
+  font-size: clamp(24px, 2.2vw, 102px);
   font-weight: 700;
 }
 .pd-corner-item {
@@ -754,10 +798,10 @@ watch(() => props.view, () => nextTick(scheduleFit))
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: clamp(6px, 0.8vw, 11px) clamp(16px, 1.8vw, 28px);
+  padding: clamp(6px, 0.8vw, 29px) clamp(16px, 1.8vw, 74px);
   border-radius: 999px;
   font-weight: 900;
-  font-size: clamp(20px, 1.9vw, 30px);
+  font-size: clamp(18px, 1.5vw, 62px);
   letter-spacing: 2px;
   white-space: nowrap;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
@@ -775,25 +819,43 @@ watch(() => props.view, () => nextTick(scheduleFit))
   box-shadow: 0 0 28px rgba(255, 170, 60, 0.5);
 }
 
+/* 流程区：板子（左） + 流程内容（右），统一面板与座位区分隔 */
+.pd-flow {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(12px, 1.8vw, 74px);
+  padding: clamp(10px, 1.4vw, 58px) clamp(12px, 1.6vw, 64px);
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(34, 46, 74, 0.42), rgba(20, 28, 46, 0.32));
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.pd-flow-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.pd-flow-solo {
+  flex-direction: column;
+}
+
 /* 板子：按阵营分行展示 */
 .pd-board {
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 6;
-  pointer-events: none;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: clamp(4px, 0.6vw, 10px);
+  gap: clamp(4px, 0.6vw, 26px);
 }
 .pd-board-row {
   width: auto;
   max-width: 100%;
   display: flex;
   align-items: center;
-  gap: clamp(10px, 1.4vw, 20px);
-  padding: clamp(4px, 0.6vw, 8px) clamp(10px, 1.2vw, 16px);
+  gap: clamp(10px, 1.4vw, 53px);
+  padding: clamp(4px, 0.6vw, 21px) clamp(10px, 1.2vw, 42px);
   border-radius: 12px;
   border-left: 4px solid transparent;
   background: rgba(255, 255, 255, 0.03);
@@ -803,9 +865,9 @@ watch(() => props.view, () => nextTick(scheduleFit))
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: clamp(70px, 7vw, 110px);
+  min-width: clamp(96px, 9.5vw, 422px);
   font-weight: 900;
-  font-size: clamp(15px, 1.5vw, 22px);
+  font-size: clamp(33px, 3.27vw, 146px);
   letter-spacing: 1px;
 }
 .pd-board-icon {
@@ -818,13 +880,13 @@ watch(() => props.view, () => nextTick(scheduleFit))
 .pd-board-roles {
   display: flex;
   flex-wrap: wrap;
-  gap: clamp(6px, 1vw, 16px);
+  gap: clamp(6px, 1vw, 42px);
 }
 .pd-board-role {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
-  font-size: clamp(15px, 1.5vw, 22px);
+  font-size: clamp(33px, 3.27vw, 146px);
   font-weight: 700;
   color: #eef2fb;
 }
@@ -842,8 +904,8 @@ watch(() => props.view, () => nextTick(scheduleFit))
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: clamp(16px, 2vw, 30px);
-  padding: clamp(18px, 2.6vw, 44px) 0 clamp(28px, 4vw, 60px);
+  gap: clamp(12px, 1.6vw, 64px);
+  padding: clamp(6px, 1.1vw, 42px) 0 clamp(8px, 1.4vw, 58px);
 }
 
 /* 居中大屏（遮挡 / 结束 / 准备中） */
@@ -853,11 +915,11 @@ watch(() => props.view, () => nextTick(scheduleFit))
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(14px, 2vw, 28px);
+  gap: clamp(14px, 2vw, 74px);
   text-align: center;
 }
 .pd-big-emoji {
-  font-size: clamp(78px, 12vw, 180px);
+  font-size: clamp(85px, 13.08vw, 517px);
   line-height: 1;
   filter: drop-shadow(0 0 26px rgba(120, 160, 255, 0.4));
 }
@@ -869,18 +931,84 @@ watch(() => props.view, () => nextTick(scheduleFit))
   50% { transform: translateY(-14px); }
 }
 .pd-big-text {
-  font-size: clamp(40px, 6.4vw, 104px);
+  font-size: clamp(44px, 6.98vw, 298px);
   font-weight: 900;
-  letter-spacing: clamp(2px, 0.6vw, 10px);
+  letter-spacing: clamp(2px, 0.6vw, 26px);
   text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
 }
 .pd-sub-text {
-  font-size: clamp(18px, 2vw, 30px);
+  font-size: clamp(20px, 2.18vw, 86px);
   color: #9aa6bf;
   letter-spacing: 2px;
 }
 
 /* 切步自动遮挡：瞬间满屏 → 保持到 2s → 2~2.5s 渐隐揭开下一角色面板 */
+/* 飞书群二维码：固定右下角，不随主内容等比缩放 */
+.pd-join {
+  position: absolute;
+  right: clamp(10px, 1.2vw, 58px);
+  bottom: clamp(8px, 1vw, 48px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 6px;
+  border-radius: 14px;
+  background: rgba(10, 14, 26, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.pd-join:hover {
+  transform: scale(1.08);
+  border-color: rgba(255, 210, 120, 0.55);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65), 0 0 22px rgba(255, 190, 80, 0.25);
+}
+.pd-join-qr {
+  display: block;
+  width: clamp(76px, 8vw, 338px);
+  height: auto;
+  border-radius: 8px;
+  background: #fff;
+}
+.pd-join-tip {
+  font-size: clamp(12px, 1.1vw, 42px);
+  font-weight: 700;
+  color: #ffe7b0;
+  white-space: nowrap;
+}
+.pd-qr-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: rgba(4, 7, 14, 0.86);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+.pd-qr-modal-img {
+  display: block;
+  width: min(70vh, 80vw);
+  height: auto;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+  cursor: default;
+}
+.pd-qr-modal-tip {
+  font-size: clamp(18px, 1.8vw, 74px);
+  font-weight: 700;
+  color: #ffe7b0;
+}
+
 .pd-autocover {
   position: fixed;
   inset: 0;
@@ -889,7 +1017,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(14px, 2vw, 28px);
+  gap: clamp(14px, 2vw, 74px);
   text-align: center;
   pointer-events: none;
   background: radial-gradient(70% 60% at 50% 30%, #16233f 0%, #0a0f1c 70%, #05070d 100%);
@@ -910,13 +1038,13 @@ watch(() => props.view, () => nextTick(scheduleFit))
   }
 }
 .pd-win-text {
-  font-size: clamp(46px, 7vw, 120px);
+  font-size: clamp(50px, 7.63vw, 346px);
   font-weight: 900;
   color: #ffe08a;
   text-shadow: 0 0 34px rgba(255, 190, 60, 0.55), 0 6px 24px rgba(0, 0, 0, 0.6);
 }
 .pd-win-reason {
-  font-size: clamp(18px, 2vw, 30px);
+  font-size: clamp(20px, 2.18vw, 86px);
   color: #cfd6e6;
   max-width: 80vw;
 }
@@ -926,25 +1054,25 @@ watch(() => props.view, () => nextTick(scheduleFit))
   align-self: center;
   display: inline-flex;
   align-items: center;
-  gap: clamp(10px, 1.4vw, 20px);
-  padding: clamp(10px, 1.4vw, 20px) clamp(24px, 3vw, 48px);
+  gap: clamp(10px, 1.4vw, 53px);
+  padding: clamp(10px, 1.4vw, 53px) clamp(24px, 3vw, 126px);
   border-radius: 999px;
   background: linear-gradient(135deg, rgba(255, 170, 60, 0.16), rgba(120, 90, 255, 0.14));
   border: 1px solid rgba(255, 200, 120, 0.35);
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
 }
 .pd-night-emoji {
-  font-size: clamp(28px, 3.4vw, 52px);
+  font-size: clamp(31px, 3.71vw, 150px);
 }
 .pd-night-label {
-  font-size: clamp(24px, 2.8vw, 44px);
+  font-size: clamp(26px, 3.05vw, 126px);
   font-weight: 800;
   letter-spacing: 2px;
 }
 .pd-night-popup {
   align-self: center;
   width: min(1100px, 92vw);
-  padding: clamp(16px, 2vw, 30px) clamp(20px, 3vw, 44px);
+  padding: clamp(10px, 1.4vw, 53px) clamp(14px, 2.2vw, 85px);
   border-radius: 24px;
   background: rgba(12, 18, 34, 0.72);
   border: 1px solid rgba(140, 170, 255, 0.2);
@@ -952,35 +1080,39 @@ watch(() => props.view, () => nextTick(scheduleFit))
   backdrop-filter: blur(6px);
 }
 .pd-night-detail {
-  min-height: clamp(120px, 16vh, 220px);
+  min-height: clamp(80px, 11vh, 397px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(10px, 1.6vw, 22px);
+  gap: clamp(10px, 1.6vw, 58px);
   text-align: center;
 }
 .pd-night-big {
-  font-size: clamp(44px, 7vw, 112px);
+  font-size: clamp(48px, 7.63vw, 322px);
   font-weight: 900;
-  letter-spacing: clamp(1px, 0.4vw, 6px);
+  white-space: nowrap;
+  letter-spacing: clamp(1px, 0.4vw, 16px);
   text-shadow: 0 6px 26px rgba(0, 0, 0, 0.55);
 }
 .pd-night-line {
-  font-size: clamp(22px, 2.8vw, 44px);
+  font-size: clamp(24px, 3.05vw, 126px);
   color: #d7ddec;
+  white-space: nowrap;
 }
 .pd-night-line b {
   color: #ffd666;
 }
 .pd-night-muted {
-  font-size: clamp(22px, 2.6vw, 40px);
+  font-size: clamp(24px, 2.83vw, 117px);
   color: #93a0b8;
   letter-spacing: 2px;
+  white-space: nowrap;
 }
 .pd-night-note {
-  font-size: clamp(18px, 2vw, 30px);
+  font-size: clamp(20px, 2.18vw, 86px);
   color: #ff9a9a;
+  white-space: nowrap;
 }
 .pd-wolf { color: #ff6b6b; text-shadow: 0 0 30px rgba(255, 90, 90, 0.5); }
 .pd-good { color: #7ee0a0; text-shadow: 0 0 30px rgba(110, 220, 150, 0.45); }
@@ -1011,22 +1143,28 @@ watch(() => props.view, () => nextTick(scheduleFit))
   z-index: 1;
 }
 .pd-seat-role {
-  font-size: clamp(14px, 1.4vw, 22px);
+  font-size: clamp(18px, 1.8vw, 74px);
   font-weight: 800;
-  color: #ffe0a8;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+  color: #7a4a10;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.pd-seat-actor .pd-seat-name,
+.pd-seat-actor .pd-seat-role {
+  color: #fff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
 }
 
 .pd-witch-row {
   display: flex;
-  gap: clamp(12px, 2vw, 28px);
+  gap: clamp(12px, 2vw, 74px);
   flex-wrap: wrap;
   justify-content: center;
 }
 .pd-pill {
-  font-size: clamp(20px, 2.4vw, 36px);
+  font-size: clamp(22px, 2.62vw, 102px);
   font-weight: 800;
-  padding: clamp(8px, 1.2vw, 16px) clamp(18px, 2.4vw, 36px);
+  white-space: nowrap;
+  padding: clamp(8px, 1.2vw, 42px) clamp(18px, 2.4vw, 94px);
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
@@ -1045,33 +1183,45 @@ watch(() => props.view, () => nextTick(scheduleFit))
   align-self: center;
   display: inline-flex;
   align-items: center;
-  gap: clamp(10px, 1.4vw, 20px);
-  padding: clamp(10px, 1.4vw, 20px) clamp(24px, 3vw, 48px);
+  gap: clamp(10px, 1.4vw, 53px);
+  padding: clamp(10px, 1.4vw, 53px) clamp(24px, 3vw, 126px);
   border-radius: 999px;
   background: linear-gradient(135deg, rgba(255, 170, 60, 0.16), rgba(120, 90, 255, 0.14));
   border: 1px solid rgba(255, 200, 120, 0.35);
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4);
 }
 .pd-step-emoji {
-  font-size: clamp(28px, 3.4vw, 52px);
+  font-size: clamp(31px, 3.71vw, 150px);
 }
 .pd-step-label {
-  font-size: clamp(24px, 2.8vw, 44px);
+  font-size: clamp(26px, 3.05vw, 126px);
   font-weight: 800;
   letter-spacing: 2px;
 }
+/* 顶部居中：当前步骤（白天「报验人」/ 夜间角色步骤）占网格中列，永不换行或遮挡两侧 */
+.pd-step-top {
+  grid-column: 2;
+  justify-self: center;
+  pointer-events: none;
+  gap: clamp(6px, 0.8vw, 32px);
+  padding: clamp(6px, 0.8vw, 30px) clamp(16px, 1.8vw, 74px);
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+}
+.pd-step-top .pd-step-emoji { font-size: clamp(22px, 2.4vw, 98px); }
+.pd-step-top .pd-step-label { font-size: clamp(20px, 2vw, 82px); }
 
 /* 计时区 */
 .pd-timers {
   display: flex;
   align-items: stretch;
   justify-content: center;
-  gap: clamp(16px, 2.4vw, 40px);
+  gap: clamp(10px, 1.8vw, 74px);
   flex-wrap: wrap;
 }
 .pd-timer {
-  min-width: clamp(200px, 22vw, 340px);
-  padding: clamp(16px, 2vw, 30px) clamp(22px, 3vw, 44px);
+  min-width: clamp(200px, 22vw, 898px);
+  padding: clamp(10px, 1.4vw, 58px) clamp(16px, 2.2vw, 90px);
   border-radius: 22px;
   background: rgba(20, 28, 46, 0.7);
   border: 1px solid rgba(255, 255, 255, 0.1);
@@ -1082,12 +1232,13 @@ watch(() => props.view, () => nextTick(scheduleFit))
   background: rgba(46, 20, 24, 0.6);
 }
 .pd-timer-label {
-  font-size: clamp(16px, 1.6vw, 26px);
+  font-size: clamp(17px, 1.74vw, 74px);
   color: #b9c2d6;
   margin-bottom: 8px;
+  white-space: nowrap;
 }
 .pd-timer-num {
-  font-size: clamp(52px, 7vw, 120px);
+  font-size: clamp(57px, 7.63vw, 346px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -1102,35 +1253,45 @@ watch(() => props.view, () => nextTick(scheduleFit))
   50% { transform: scale(1.08); opacity: 0.85; }
 }
 .pd-rand {
-  min-width: clamp(180px, 18vw, 280px);
-  padding: clamp(16px, 2vw, 30px) clamp(22px, 3vw, 40px);
+  min-width: clamp(200px, 20vw, 845px);
+  padding: clamp(10px, 1.4vw, 58px) clamp(16px, 2.2vw, 85px);
   border-radius: 22px;
   background: linear-gradient(135deg, rgba(255, 190, 70, 0.18), rgba(255, 120, 40, 0.12));
   border: 1px solid rgba(255, 190, 90, 0.4);
   text-align: center;
 }
 .pd-rand-label {
-  font-size: clamp(16px, 1.6vw, 26px);
-  color: #d8c8a0;
+  font-size: clamp(28px, 2.9vw, 131px);
+  color: #e6d3a4;
+  white-space: nowrap;
 }
 .pd-rand-num {
-  font-size: clamp(48px, 6vw, 96px);
+  font-size: clamp(64px, 8vw, 338px);
   font-weight: 900;
   color: #ffd666;
   line-height: 1.1;
 }
 
-/* 死讯 */
+/* 死讯：并排在发言号码右侧，沿用发言号码卡片样式 */
 .pd-deaths {
-  align-self: center;
-  padding: clamp(10px, 1.2vw, 16px) clamp(20px, 3vw, 40px);
-  border-radius: 14px;
-  background: rgba(80, 20, 26, 0.5);
-  border: 1px solid rgba(255, 90, 90, 0.35);
-  color: #ffb4b4;
-  font-size: clamp(18px, 1.9vw, 30px);
-  font-weight: 700;
+  background: linear-gradient(135deg, rgba(255, 90, 90, 0.18), rgba(160, 30, 40, 0.16));
+  border-color: rgba(255, 110, 110, 0.42);
   text-align: center;
+}
+.pd-deaths-label {
+  font-size: clamp(28px, 2.9vw, 131px);
+  color: #ffb4b4;
+  white-space: nowrap;
+}
+.pd-deaths-num {
+  color: #ff9a9a;
+}
+.pd-deaths-names {
+  font-size: clamp(18px, 1.9vw, 85px);
+  font-weight: 700;
+  color: #ffc8c8;
+  margin-top: 4px;
+  white-space: nowrap;
 }
 .pd-death-item {
   white-space: nowrap;
@@ -1139,9 +1300,13 @@ watch(() => props.view, () => nextTick(scheduleFit))
 /* 座位墙 */
 .pd-seats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(clamp(120px, 12vw, 180px), 1fr));
-  gap: clamp(12px, 1.6vw, 24px);
-  margin-top: clamp(6px, 1vw, 16px);
+  grid-template-columns: repeat(auto-fit, minmax(clamp(138px, 13.8vw, 544px), 1fr));
+  gap: clamp(8px, 1.2vw, 42px);
+  padding: clamp(10px, 1.4vw, 53px);
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(16, 24, 42, 0.46), rgba(12, 18, 32, 0.36));
+  border: 1px solid rgba(160, 190, 240, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 .pd-seat {
   position: relative;
@@ -1150,40 +1315,86 @@ watch(() => props.view, () => nextTick(scheduleFit))
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: clamp(16px, 2vw, 28px) clamp(10px, 1.2vw, 18px);
-  border-radius: 18px;
-  background: rgba(26, 33, 52, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  padding: clamp(13px, 1.9vw, 69px) clamp(10px, 1.2vw, 48px);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #fffdf8, #f6f0e4);
+  border: 1px solid #e5d8bd;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22), inset 0 0 0 1px rgba(255, 255, 255, 0.9);
+  color: #1d2233;
 }
 .pd-seat.pd-sheriff {
-  border-color: rgba(255, 200, 80, 0.75);
-  background: linear-gradient(180deg, rgba(70, 55, 15, 0.55), rgba(26, 33, 52, 0.72));
-  box-shadow: 0 0 22px rgba(255, 190, 60, 0.25);
+  border-color: #ffd666;
+  background: linear-gradient(180deg, #fff9e6, #ffebc0);
+  box-shadow: 0 0 24px rgba(255, 200, 80, 0.45);
 }
 .pd-seat.pd-dead {
-  opacity: 0.42;
-  filter: grayscale(0.7);
+  opacity: 0.6;
+  filter: none;
+  background: #161a26;
+  border-color: #2b3145;
+  box-shadow: none;
+  color: #aaa;
+}
+.pd-seat.pd-dead.pd-sheriff {
+  border-color: #2b3145;
+  box-shadow: none;
+}
+.pd-seat-out {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-25deg);
+  width: auto;
+  height: 90%;
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 30%, #ff4d4f, #b80000);
+  color: #fff;
+  font-size: clamp(18px, 2.2vw, 88px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  border-radius: 50%;
+  border: clamp(3px, 0.35vw, 12px) solid #fff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), inset 0 -2px 8px rgba(0, 0, 0, 0.4);
+  z-index: 3;
+  pointer-events: none;
+  text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.8);
 }
 .pd-seat-no {
-  width: clamp(46px, 4.4vw, 68px);
-  height: clamp(46px, 4.4vw, 68px);
+  width: clamp(54px, 5.2vw, 211px);
+  height: clamp(54px, 5.2vw, 211px);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(24px, 2.6vw, 40px);
+  font-size: clamp(30px, 3.25vw, 131px);
   font-weight: 900;
   color: #0b1020;
   background: linear-gradient(135deg, #ffd666, #ffa940);
+  border: 2px solid rgba(190, 120, 20, 0.35);
+  box-shadow: 0 3px 10px rgba(190, 120, 20, 0.25);
 }
 .pd-seat-name {
-  font-size: clamp(18px, 1.8vw, 28px);
+  font-size: clamp(23px, 2.25vw, 94px);
   font-weight: 700;
+  color: #1d2233;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.pd-seat.pd-dead .pd-seat-name,
+.pd-seat.pd-dead .pd-seat-role {
+  color: #aaa;
+}
+.pd-seat.pd-dead .pd-seat-no {
+  background: linear-gradient(135deg, #3a4158, #252b3d);
+  color: #8a92a8;
+  border-color: #2b3145;
+  box-shadow: none;
 }
 .pd-seat-badges {
   position: absolute;
@@ -1191,7 +1402,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
   right: 10px;
   display: flex;
   gap: 4px;
-  font-size: clamp(16px, 1.6vw, 24px);
+  font-size: clamp(20px, 2vw, 80px);
 }
 
 
@@ -1200,22 +1411,22 @@ watch(() => props.view, () => nextTick(scheduleFit))
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: clamp(14px, 1.6vw, 26px);
+  gap: clamp(14px, 1.6vw, 69px);
   min-height: 0;
 }
 .pd-reveal-head {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(4px, 0.6vw, 10px);
+  gap: clamp(4px, 0.6vw, 26px);
   text-align: center;
 }
 .pd-reveal-emoji {
-  font-size: clamp(34px, 4.2vw, 60px);
+  font-size: clamp(37px, 4.58vw, 171px);
   filter: drop-shadow(0 6px 18px rgba(255, 190, 60, 0.35));
 }
 .pd-reveal-win {
-  font-size: clamp(40px, 5.6vw, 84px);
+  font-size: clamp(44px, 6.1vw, 243px);
   font-weight: 900;
   letter-spacing: 2px;
   background: linear-gradient(180deg, #fff2c4 0%, #ffd24d 55%, #f59e0b 100%);
@@ -1231,7 +1442,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
   gap: 10px;
 }
 .pd-reveal-tag {
-  font-size: clamp(14px, 1.5vw, 22px);
+  font-size: clamp(15px, 1.64vw, 64px);
   font-weight: 700;
   padding: 3px 14px;
   border-radius: 999px;
@@ -1248,21 +1459,21 @@ watch(() => props.view, () => nextTick(scheduleFit))
 .pd-reveal-body {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
-  gap: clamp(14px, 1.6vw, 26px);
+  gap: clamp(14px, 1.6vw, 69px);
   align-items: start;
 }
 /* 结算：按阵营分行 */
 .pd-reveal-groups {
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 1vw, 14px);
+  gap: clamp(8px, 1vw, 37px);
   min-width: 0;
 }
 .pd-rg {
   display: flex;
   align-items: stretch;
-  gap: clamp(10px, 1.2vw, 18px);
-  padding: clamp(8px, 1vw, 14px) clamp(10px, 1.2vw, 18px);
+  gap: clamp(10px, 1.2vw, 48px);
+  padding: clamp(8px, 1vw, 37px) clamp(10px, 1.2vw, 48px);
   border-radius: 18px;
   background: rgba(18, 24, 40, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.07);
@@ -1279,17 +1490,17 @@ watch(() => props.view, () => nextTick(scheduleFit))
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-width: clamp(56px, 6vw, 88px);
-  padding-right: clamp(6px, 0.9vw, 12px);
+  min-width: clamp(56px, 6vw, 232px);
+  padding-right: clamp(6px, 0.9vw, 32px);
 }
-.pd-rg-icon { font-size: clamp(20px, 2vw, 30px); }
+.pd-rg-icon { font-size: clamp(22px, 2.18vw, 86px); }
 .pd-rg-name {
-  font-size: clamp(16px, 1.7vw, 26px);
+  font-size: clamp(17px, 1.85vw, 74px);
   font-weight: 900;
   letter-spacing: 1px;
 }
 .pd-rg-count {
-  font-size: clamp(11px, 1vw, 15px);
+  font-size: clamp(12px, 1.09vw, 42px);
   color: #93a0b8;
   padding: 0 8px;
   border-radius: 999px;
@@ -1298,7 +1509,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
 .pd-rg-seats {
   display: flex;
   flex-wrap: wrap;
-  gap: clamp(8px, 1vw, 14px);
+  gap: clamp(8px, 1vw, 37px);
   flex: 1;
   align-content: center;
   min-width: 0;
@@ -1307,24 +1518,24 @@ watch(() => props.view, () => nextTick(scheduleFit))
   position: relative;
   display: flex;
   align-items: center;
-  gap: clamp(8px, 1vw, 12px);
-  min-width: clamp(120px, 13vw, 178px);
-  padding: clamp(10px, 1.2vw, 16px) clamp(12px, 1.4vw, 18px);
+  gap: clamp(8px, 1vw, 32px);
+  min-width: clamp(120px, 13vw, 470px);
+  padding: clamp(10px, 1.2vw, 42px) clamp(12px, 1.4vw, 48px);
   border-radius: 16px;
-  background: rgba(26, 33, 52, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: linear-gradient(180deg, rgba(74, 54, 32, 0.78), rgba(46, 34, 22, 0.8));
+  border: 1px solid rgba(255, 196, 128, 0.14);
   border-left-width: 5px;
 }
 .pd-rs-no {
   flex: 0 0 auto;
-  width: clamp(32px, 2.8vw, 44px);
-  height: clamp(32px, 2.8vw, 44px);
+  width: clamp(32px, 2.8vw, 117px);
+  height: clamp(32px, 2.8vw, 117px);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 900;
-  font-size: clamp(16px, 1.6vw, 24px);
+  font-size: clamp(17px, 1.74vw, 69px);
   color: #0b1020;
   background: linear-gradient(135deg, #ffd666, #ffa940);
   box-shadow: 0 2px 10px rgba(255, 170, 40, 0.3);
@@ -1337,13 +1548,13 @@ watch(() => props.view, () => nextTick(scheduleFit))
 }
 .pd-rs-name {
   font-weight: 700;
-  font-size: clamp(15px, 1.4vw, 22px);
+  font-size: clamp(16px, 1.53vw, 64px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .pd-rs-role {
-  font-size: clamp(13px, 1.2vw, 18px);
+  font-size: clamp(14px, 1.31vw, 53px);
   color: #c7d0e2;
   display: flex;
   align-items: center;
@@ -1355,13 +1566,14 @@ watch(() => props.view, () => nextTick(scheduleFit))
   position: absolute;
   top: 5px;
   right: 8px;
-  font-size: clamp(12px, 1.1vw, 16px);
+  font-size: clamp(13px, 1.2vw, 45px);
   display: flex;
   gap: 4px;
 }
 .pd-rs-dead {
   opacity: 0.5;
-  filter: grayscale(0.5);
+  filter: grayscale(1) brightness(0.9);
+  background: rgba(22, 28, 40, 0.68);
 }
 .pd-camp-wolf { border-left-color: #ff6b6b; }
 .pd-camp-god { border-left-color: #b48bff; }
@@ -1372,11 +1584,11 @@ watch(() => props.view, () => nextTick(scheduleFit))
 .pd-reveal-skills {
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 1vw, 14px);
+  gap: clamp(8px, 1vw, 37px);
   min-width: 0;
 }
 .pd-skills-title {
-  font-size: clamp(14px, 1.4vw, 20px);
+  font-size: clamp(15px, 1.53vw, 58px);
   font-weight: 800;
   color: #ffd666;
   letter-spacing: 1px;
@@ -1384,10 +1596,10 @@ watch(() => props.view, () => nextTick(scheduleFit))
 .pd-skills-grid {
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 0.9vw, 12px);
+  gap: clamp(8px, 0.9vw, 32px);
 }
 .pd-skill {
-  padding: clamp(10px, 1.2vw, 16px) clamp(12px, 1.4vw, 18px);
+  padding: clamp(10px, 1.2vw, 42px) clamp(12px, 1.4vw, 48px);
   border-radius: 14px;
   background: rgba(20, 28, 46, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1399,9 +1611,9 @@ watch(() => props.view, () => nextTick(scheduleFit))
   gap: 8px;
   margin-bottom: 4px;
 }
-.pd-skill-icon { font-size: clamp(18px, 1.8vw, 26px); }
+.pd-skill-icon { font-size: clamp(20px, 1.96vw, 74px); }
 .pd-skill-role {
-  font-size: clamp(15px, 1.5vw, 22px);
+  font-size: clamp(16px, 1.64vw, 64px);
   font-weight: 800;
 }
 .pd-skill-lines {
@@ -1410,7 +1622,7 @@ watch(() => props.view, () => nextTick(scheduleFit))
   gap: 2px;
 }
 .pd-skill-line {
-  font-size: clamp(13px, 1.25vw, 19px);
+  font-size: clamp(14px, 1.36vw, 56px);
   color: #cfd6e6;
   line-height: 1.35;
 }
@@ -1421,12 +1633,12 @@ watch(() => props.view, () => nextTick(scheduleFit))
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: clamp(8px, 1vw, 16px);
-  padding: clamp(10px, 1.2vw, 16px) clamp(16px, 2vw, 28px);
+  gap: clamp(8px, 1vw, 42px);
+  padding: clamp(10px, 1.2vw, 42px) clamp(16px, 2vw, 74px);
   border-radius: 16px;
   background: rgba(20, 28, 46, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: clamp(14px, 1.4vw, 20px);
+  font-size: clamp(15px, 1.53vw, 58px);
 }
 .pd-foot-label {
   color: #ffd666;
