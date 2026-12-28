@@ -31,6 +31,7 @@ export interface Layout {
   widths: Record<string, number>
   headerStyle: string
   mergesFor: (row: number) => string[]
+  titleMergesFor?: (row: number) => string[]
   wrapCols: string
 }
 
@@ -43,16 +44,18 @@ export const LAYOUTS: Record<string, Layout> = {
     widths: { A: 250, B: 250, C: 250, D: 250, E: 250 },
     headerStyle: "A1:E1",
     mergesFor: (row: number) => [`A${row}:E${row}`],
+    titleMergesFor: (row: number) => [`A${row}:E${row}`],
     wrapCols: "A:E",
   },
   G: {
     name: "G",
     cols: 5,
-    slots: { title: 0, body: 0 },
-    labels: { title: "标题", body: "内容" },
+    slots: { title: 0, left: 0, right: 2 },
+    labels: { title: "标题", left: "配置/积分", right: "对局日志" },
     widths: { A: 250, B: 250, C: 250, D: 250, E: 250 },
     headerStyle: "A1:E1",
-    mergesFor: (row: number) => [`A${row}:E${row}`],
+    mergesFor: (row: number) => [`A${row}:B${row}`, `C${row}:E${row}`],
+    titleMergesFor: (row: number) => [`A${row}:E${row}`],
     wrapCols: "A:E",
   },
 }
@@ -145,32 +148,37 @@ export function gameRows(payload: SyncPayload, layoutName: string): [string[], s
   const titleRow = new Array<string>(L.cols).fill("")
   titleRow[s.title] = titleText
 
-  // 内容行：板子/胜负/原因/法官/荣誉 → 玩家积分 → 对局日志
-  const block: string[] = []
-  block.push(`🃏 板子：${payload.boardFinal || payload.board || "-"}`)
-  block.push(`⚔️ 胜负：${payload.winner || "-"}`)
-  block.push(`📋 原因：${payload.reason || "-"}`)
-  block.push(`🧑‍⚖️ 法官：${judgeName}`)
+  // 内容行：左(A:B)=板子/胜负/原因/法官/荣誉+玩家积分；右(C:E)=对局日志
+  const left: string[] = []
+  left.push(`🃏 板子：${payload.boardFinal || payload.board || "-"}`)
+  left.push(`⚔️ 胜负：${payload.winner || "-"}`)
+  left.push(`📋 原因：${payload.reason || "-"}`)
+  left.push(`🧑‍⚖️ 法官：${judgeName}`)
   const honors = [
     payload.mvp ? `MVP:${payload.mvp}` : "",
     payload.svp ? `SVP:${payload.svp}` : "",
     payload.beiguo ? `背锅侠:${payload.beiguo}` : "",
   ].filter(Boolean)
-  if (honors.length) block.push(`🏅 荣誉：${honors.join("　")}`)
+  if (honors.length) left.push(`🏅 荣誉：${honors.join("　")}`)
   const players = payload.players || []
   if (players.length) {
-    block.push("")
-    block.push("🎯 玩家积分")
-    for (const p of players) block.push(` ${p.no}.${p.name}(${p.role}) ${fmtScore(p.base + p.skill + p.vote)}`)
+    left.push("")
+    left.push("🎯 玩家积分")
+    for (const p of players) left.push(` ${p.no}.${p.name}(${p.role}) ${fmtScore(p.base + p.skill + p.vote)}`)
   }
   const lg = payload.logLines || []
+  const right: string[] = []
   if (lg.length) {
-    block.push("")
-    block.push("📜 对局日志")
-    for (let i = 0; i < lg.length; i++) block.push(` ${i + 1}. ${lg[i]}`)
+    right.push("📜 对局日志")
+    for (let i = 0; i < lg.length; i++) right.push(` ${i + 1}. ${lg[i]}`)
   }
   const bodyRow = new Array<string>(L.cols).fill("")
-  bodyRow[s.body] = block.join("\n")
+  if (s.left != null && s.right != null) {
+    bodyRow[s.left] = left.join("\n")
+    bodyRow[s.right] = right.join("\n")
+  } else {
+    bodyRow[s.body] = [...left, "", ...right].join("\n")
+  }
   return [titleRow, bodyRow]
 }
 
@@ -182,6 +190,12 @@ export function headerMerges(layoutName: string): string[] {
 /** 数据行合并范围（A1 绝对地址） */
 export function rowMerges(row: number, layoutName: string): string[] {
   return layoutFor(layoutName).mergesFor(row)
+}
+
+/** 标题行合并范围（A1 绝对地址） */
+export function titleMergesFor(row: number, layoutName: string): string[] {
+  const L = layoutFor(layoutName)
+  return (L.titleMergesFor || L.mergesFor)(row)
 }
 
 /** CSV 单元格转义（RFC 4180：整格引号包裹、内部引号翻倍） */
@@ -234,14 +248,14 @@ export function buildGameRowOps(sheetId: string, titleRow: number, bodyRow: numb
   const L = layoutFor(layoutName)
   const ops: { shortcut: string; input: Record<string, unknown> }[] = []
   // 标题行合并 + 样式（蓝底、左对齐、36px、底部留白）
-  for (const range of rowMerges(titleRow, layoutName)) {
+  for (const range of titleMergesFor(titleRow, layoutName)) {
     ops.push({ shortcut: "+cells-merge", input: { sheet_id: sheetId, range } })
   }
   ops.push({
     shortcut: "+cells-set-style",
     input: {
       sheet_id: sheetId,
-      range: `A${titleRow}:${L.headerStyle.slice(2)}`.replace(/^\d+/, titleRow.toString()),
+      range: `A${titleRow}:E${titleRow}`,
       background_color: "#1668dc",
       font_color: "#ffffff",
       font_weight: "bold",
@@ -253,26 +267,28 @@ export function buildGameRowOps(sheetId: string, titleRow: number, bodyRow: numb
   })
   ops.push({ shortcut: "+rows-resize", input: { sheet_id: sheetId, range: `${titleRow}:${titleRow}`, height: 36 } })
 
-  // 内容行合并 + 样式（左对齐、边框、自动换行、最低 400px）
+  // 内容行合并 + 样式（左对齐、白底、边框、自动换行、最低 400px）
   if (bodyRow) {
-    for (const range of rowMerges(bodyRow, layoutName)) {
+    const bodyRanges = rowMerges(bodyRow, layoutName)
+    for (const range of bodyRanges) {
       ops.push({ shortcut: "+cells-merge", input: { sheet_id: sheetId, range } })
     }
-    ops.push({
-      shortcut: "+cells-set-style",
-      input: {
-        sheet_id: sheetId,
-        range: `A${bodyRow}:${L.headerStyle.slice(2)}`.replace(/^\d+/, bodyRow.toString()),
-        font_size: 11,
-        horizontal_alignment: "left",
-        vertical_alignment: "top",
-        border_styles: JSON.stringify({ borderAll: { color: "#e5e7eb", style: "SOLID" } }),
-      },
-    })
-    ops.push({
-      shortcut: "+cells-set-style",
-      input: { sheet_id: sheetId, range: `A${bodyRow}:E${bodyRow}`, vertical_alignment: "top", word_wrap: "auto-wrap" },
-    })
+    for (const range of bodyRanges) {
+      ops.push({
+        shortcut: "+cells-set-style",
+        input: {
+          sheet_id: sheetId,
+          range,
+          font_size: 11,
+          font_color: "#111827",
+          background_color: "#ffffff",
+          horizontal_alignment: "left",
+          vertical_alignment: "top",
+          word_wrap: "auto-wrap",
+          border_styles: JSON.stringify({ borderAll: { color: "#e5e7eb", style: "SOLID" } }),
+        },
+      })
+    }
     ops.push({ shortcut: "+rows-resize", input: { sheet_id: sheetId, range: `${bodyRow}:${bodyRow}`, type: "auto", min_height: 400 } })
   }
   return ops

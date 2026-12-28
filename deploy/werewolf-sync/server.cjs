@@ -23,7 +23,7 @@
 const http = require("http")
 const fs = require("fs")
 const path = require("path")
-const { layoutFor, headerRow, gameRow, gameRows, monthTabTitle, headerMerges, rowMerges } = require("./record-block.cjs")
+const { layoutFor, headerRow, gameRow, gameRows, monthTabTitle, headerMerges, rowMerges, titleMergesFor } = require("./record-block.cjs")
 const {
   quarterKeyOf,
   quarterLater,
@@ -689,7 +689,7 @@ async function decorateGameRow(token, sheetId, titleRow, bodyRow, layoutName) {
   await safeStyle(async () => {
     const mergeUrl = `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/merge_cells`
     // 标题行合并 + 样式（蓝底、居中）
-    for (const range of rowMerges(titleRow, layoutName)) {
+    for (const range of titleMergesFor(titleRow, layoutName)) {
       const mRes = await fetchJson(mergeUrl, {
         method: "POST",
         headers: authHeaders(token),
@@ -709,9 +709,10 @@ async function decorateGameRow(token, sheetId, titleRow, bodyRow, layoutName) {
       },
     )
     if (sTitle.code && sTitle.code !== 0) throw new Error("标题行样式失败: " + sTitle.code + " " + (sTitle.msg || ""))
-    // 内容行合并 + 样式（左对齐、边框、自动换行）
+    // 内容行合并 + 样式（左对齐、白底、边框、自动换行）
     if (bodyRow) {
-      for (const range of rowMerges(bodyRow, layoutName)) {
+      const bodyRanges = rowMerges(bodyRow, layoutName)
+      for (const range of bodyRanges) {
         const mRes = await fetchJson(mergeUrl, {
           method: "POST",
           headers: authHeaders(token),
@@ -725,23 +726,11 @@ async function decorateGameRow(token, sheetId, titleRow, bodyRow, layoutName) {
           method: "PUT",
           headers: authHeaders(token),
           body: JSON.stringify({
-            data: [{ ranges: [`${sheetId}!A${bodyRow}:${lastCol}${bodyRow}`], style: { font: { size: "11pt/1.5" }, hAlign: 0, vAlign: 0, border: { borderAll: { color: "#e5e7eb", style: "SOLID" } } } }],
+            data: [{ ranges: bodyRanges.map((r) => `${sheetId}!${r}`), style: { backColor: "#ffffff", foreColor: "#111827", font: { size: "11pt/1.5" }, hAlign: 0, vAlign: 0, textWrap: true, border: { borderAll: { color: "#e5e7eb", style: "SOLID" } } } }],
           }),
         },
       )
       if (sBody.code && sBody.code !== 0) throw new Error("内容行样式失败: " + sBody.code + " " + (sBody.msg || ""))
-      // 内容行自动换行
-      const wRes = await fetchJson(
-        `${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/styles_batch_update`,
-        {
-          method: "PUT",
-          headers: authHeaders(token),
-          body: JSON.stringify({
-            data: [{ ranges: [`${sheetId}!${wrapRangeFor(L, bodyRow)}`], style: { vAlign: 0, textWrap: true } }],
-          }),
-        },
-      )
-      if (wRes.code && wRes.code !== 0) throw new Error("换行样式失败: " + wRes.code + " " + (wRes.msg || ""))
       // 行高：标题行固定 36px（左对齐+底部留白），内容行按内容估算（最低 400px）
       await Promise.all([
         fetchJson(`${ENV.FEISHU_BASE}/open-apis/sheets/v2/spreadsheets/${ENV.SPREADSHEET_TOKEN}/dimension_range`, {

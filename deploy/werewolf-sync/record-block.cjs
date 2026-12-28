@@ -25,16 +25,18 @@ const LAYOUTS = {
     widths: { A: 250, B: 250, C: 250, D: 250, E: 250 },
     headerStyle: "A1:E1",
     mergesFor: (row) => [`A${row}:E${row}`],
+    titleMergesFor: (row) => [`A${row}:E${row}`],
     wrapCols: "A:E",
   },
   G: {
     name: "G",
     cols: 5,
-    slots: { title: 0, body: 0 },
-    labels: { title: "标题", body: "内容" },
+    slots: { title: 0, left: 0, right: 2 },
+    labels: { title: "标题", left: "配置/积分", right: "对局日志" },
     widths: { A: 250, B: 250, C: 250, D: 250, E: 250 },
     headerStyle: "A1:E1",
-    mergesFor: (row) => [`A${row}:E${row}`],
+    mergesFor: (row) => [`A${row}:B${row}`, `C${row}:E${row}`],
+    titleMergesFor: (row) => [`A${row}:E${row}`],
     wrapCols: "A:E",
   },
 }
@@ -127,32 +129,37 @@ function gameRows(payload, layoutName) {
   const titleRow = new Array(L.cols).fill("")
   titleRow[s.title] = titleText
 
-  // 内容行：板子/胜负/原因/法官/荣誉 → 玩家积分 → 对局日志
-  const block = []
-  block.push(`🃏 板子：${payload.boardFinal || payload.board || "-"}`)
-  block.push(`⚔️ 胜负：${payload.winner || "-"}`)
-  block.push(`📋 原因：${payload.reason || "-"}`)
-  block.push(`🧑‍⚖️ 法官：${judgeName}`)
+  // 内容行：左(A:B)=板子/胜负/原因/法官/荣誉+玩家积分；右(C:E)=对局日志
+  const left = []
+  left.push(`🃏 板子：${payload.boardFinal || payload.board || "-"}`)
+  left.push(`⚔️ 胜负：${payload.winner || "-"}`)
+  left.push(`📋 原因：${payload.reason || "-"}`)
+  left.push(`🧑‍⚖️ 法官：${judgeName}`)
   const honors = [
     payload.mvp ? `MVP:${payload.mvp}` : "",
     payload.svp ? `SVP:${payload.svp}` : "",
     payload.beiguo ? `背锅侠:${payload.beiguo}` : "",
   ].filter(Boolean)
-  if (honors.length) block.push(`🏅 荣誉：${honors.join("　")}`)
+  if (honors.length) left.push(`🏅 荣誉：${honors.join("　")}`)
   const players = payload.players || []
   if (players.length) {
-    block.push("")
-    block.push("🎯 玩家积分")
-    for (const p of players) block.push(` ${p.no}.${p.name}(${p.role}) ${fmtScore(p.base + p.skill + p.vote)}`)
+    left.push("")
+    left.push("🎯 玩家积分")
+    for (const p of players) left.push(` ${p.no}.${p.name}(${p.role}) ${fmtScore(p.base + p.skill + p.vote)}`)
   }
   const lg = payload.logLines || []
+  const right = []
   if (lg.length) {
-    block.push("")
-    block.push("📜 对局日志")
-    for (let i = 0; i < lg.length; i++) block.push(` ${i + 1}. ${lg[i]}`)
+    right.push("📜 对局日志")
+    for (let i = 0; i < lg.length; i++) right.push(` ${i + 1}. ${lg[i]}`)
   }
   const bodyRow = new Array(L.cols).fill("")
-  bodyRow[s.body] = block.join("\n")
+  if (s.left != null && s.right != null) {
+    bodyRow[s.left] = left.join("\n")
+    bodyRow[s.right] = right.join("\n")
+  } else {
+    bodyRow[s.body] = [...left, "", ...right].join("\n")
+  }
   return [titleRow, bodyRow]
 }
 
@@ -166,6 +173,12 @@ function rowMerges(row, layoutName) {
   return layoutFor(layoutName).mergesFor(row)
 }
 
+/** 标题行合并范围（A1 绝对地址） */
+function titleMergesFor(row, layoutName) {
+  const L = layoutFor(layoutName)
+  return (L.titleMergesFor || L.mergesFor)(row)
+}
+
 /** CSV 单元格转义（RFC 4180：整格引号包裹、内部引号翻倍） */
 function csvCell(v) {
   return `"${String(v ?? "").replace(/"/g, '""')}"`
@@ -176,4 +189,4 @@ function rowToCsv(row) {
   return row.map(csvCell).join(",")
 }
 
-module.exports = { LAYOUTS, DEFAULT_LAYOUT, layoutFor, monthKeyOf, monthTabTitle, fmtScore, headerRow, gameRow, gameRows, headerMerges, rowMerges, csvCell, rowToCsv }
+module.exports = { LAYOUTS, DEFAULT_LAYOUT, layoutFor, monthKeyOf, monthTabTitle, fmtScore, headerRow, gameRow, gameRows, headerMerges, rowMerges, titleMergesFor, csvCell, rowToCsv }
