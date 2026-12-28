@@ -42,14 +42,14 @@ describe("buildSyncPayload 胜负/拆分解", () => {
   it("好人胜利（神职/平民文案）：神职胜、平民胜、狼负", () => {
     const r = rec("神职胜利", [
       { name: "神A", role: "预言家", detail: ["神职胜利+3"] },
-      { name: "民B", role: "平民", detail: ["平民胜利+2"] },
+      { name: "民B", role: "平民", detail: ["平民胜利+3"] },
       { name: "狼C", role: "狼人", detail: [] },
     ])
     const p = buildSyncPayload(r).players
     expect(p.find((x) => x.name === "神A")!.win).toBe(true)
     expect(p.find((x) => x.name === "民B")!.win).toBe(true)
     expect(p.find((x) => x.name === "狼C")!.win).toBe(false)
-    expect(p.find((x) => x.name === "民B")!.base).toBe(2)
+    expect(p.find((x) => x.name === "民B")!.base).toBe(3)
   })
 
   it("第三方胜利：丘比特+人狼恋情侣都算胜，单身狼算负", () => {

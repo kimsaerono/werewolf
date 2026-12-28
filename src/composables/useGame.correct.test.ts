@@ -63,7 +63,7 @@ describe("correctRecord（修正历史对局的本地记账）", () => {
     const b = makeRec({
       players: [
         { name: "柴秀彬", role: "狼人", round: 2, total: 5, detail: ["狼人胜利+2"] },
-        { name: "甲", role: "平民", round: 3, total: 3, detail: ["平民胜利+2", "技能+1"] },
+        { name: "甲", role: "平民", round: 4, total: 4, detail: ["平民胜利+3", "技能+1"] },
       ],
     })
     const sim = makeRec({
@@ -103,7 +103,7 @@ describe("correctRecord（修正历史对局的本地记账）", () => {
 
     // 之后同模式记录：柴秀彬累计 -3（5 → 2）；甲本轮未变，累计不变
     expect(game.history.value[1].players.find((p) => p.name === "柴秀彬")!.scoreTotal).toBe(2)
-    expect(game.history.value[1].players.find((p) => p.name === "甲")!.scoreTotal).toBe(3)
+    expect(game.history.value[1].players.find((p) => p.name === "甲")!.scoreTotal).toBe(4)
 
     // 模拟局不参与顺延
     expect(game.history.value[2].players.find((p) => p.name === "柴秀彬")!.scoreTotal).toBe(10)

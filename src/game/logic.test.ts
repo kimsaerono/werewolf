@@ -402,18 +402,18 @@ describe("算分引擎", () => {
     expect(byRole(st, "野孩子")!.scoreRound).toBe(4)
   })
 
-  it("好人胜利：神职+3 且平民+2（狼全灭同时发分）", () => {
+  it("好人胜利：神职+3 且平民+3（狼全灭同时发分）", () => {
     const st = setup()
     st.winCamp = "god"
     st.players.filter((p) => p.role === "狼人").forEach((p) => (p.alive = false))
     recalcScore(st)
     expect(byRole(st, "预言家")!.scoreRound).toBe(3)
-    expect(byRole(st, "平民")!.scoreRound).toBe(2)
+    expect(byRole(st, "平民")!.scoreRound).toBe(3)
     const st2 = setup()
     st2.winCamp = "civil"
     st2.players.filter((p) => p.role !== "平民").forEach((p) => (p.alive = false))
     recalcScore(st2)
-    expect(st2.players.find((p) => p.role === "平民")!.scoreRound).toBe(2)
+    expect(st2.players.find((p) => p.role === "平民")!.scoreRound).toBe(3)
     expect(byRole(st2, "预言家")!.scoreRound).toBe(3)
   })
 

@@ -35,7 +35,7 @@ describe("recomputeScoresFromSnapshot（修改对局完整重算）", () => {
     expect(out["巫"]).toBe(0.5)
   })
 
-  it("荣誉替换：好人胜平民基础 2 + MVP +1 = 3", () => {
+  it("荣誉替换：好人胜平民基础 3 + MVP +1 = 4", () => {
     const out = recomputeScoresFromSnapshot(
       snap([
         { name: "民", role: "平民", alive: true },
@@ -46,7 +46,7 @@ describe("recomputeScoresFromSnapshot（修改对局完整重算）", () => {
       "",
       "",
     )
-    expect(out["民"]).toBe(3)
+    expect(out["民"]).toBe(4)
   })
 
   it("改胜负后，依赖胜负的技能分随之消失", () => {

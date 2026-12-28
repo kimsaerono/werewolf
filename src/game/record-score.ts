@@ -106,7 +106,7 @@ export function fallbackScores(
     const isCupid = role && role.def.id === "丘比特"
     const thirdWin = winThird && (isCupid || lovers.includes(p.name))
     const win = thirdWin ? true : winThird ? false : wolf ? winWolf : !winWolf
-    const base = win ? (wolf ? 3 : god ? 3 : isCivil ? 2 : 3) : 0
+    const base = win ? (wolf ? 3 : god ? 3 : isCivil ? 3 : 3) : 0
     out[p.name] = Math.round((base + (hd[p.name] || 0) + (skillBy[p.name] || 0)) * 10) / 10
   }
   return out

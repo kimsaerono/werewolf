@@ -107,7 +107,7 @@ export function buildSyncPayload(record: GameRecord): SyncPayload {
         else skill += num
       }
       if (base === 0 && detail.length === 0) {
-        if (win) base = wolf ? 3 : god ? 3 : isCivil ? 2 : 3
+        if (win) base = wolf ? 3 : god ? 3 : isCivil ? 3 : 3
       }
       // 兜底：本轮分非 0 且明细未完整拆出时，以本轮分(scoreRound)为准，保证正/负分都正确累计/扣减
       const total = Math.round((base + skill) * 10) / 10

@@ -2269,8 +2269,8 @@ export function recalcScore(state: GameState): void {
     // 使用角色系统判断平民角色（黑化野孩子按狼计，不再拿平民分）
     const pRole = getRoleInstance(p.role)
     if ((win === "god" || win === "civil") && pRole && pRole.def.camp === "villager" && !p.mark.isTransform && !isWGCamp) {
-      s += 2
-      detail.push("平民胜利+2")
+      s += 3
+      detail.push("平民胜利+3")
     }
     if (win === "third" && state.winningThird === "WG" && isThirdMember(state, p)) {
       s += 3
