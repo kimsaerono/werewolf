@@ -353,13 +353,13 @@ async function addSheet(token, title, index) {
 }
 
 /** 确保标题 tab 存在；不存在则创建并初始化，返回 { sheetId, created }。飞书对删表/建表的快照最终一致，90210（标题已存在于快照）时轮询重列并复用，避免建表偶发失败 */
-async function ensureSheet(token, title, initFn) {
+async function ensureSheet(token, title, initFn, index) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const map = await listSheets(token)
     if (map.has(title)) return { sheetId: map.get(title), created: false }
     let sheetId
     try {
-      sheetId = await addSheet(token, title, map.size)
+      sheetId = await addSheet(token, title, typeof index === "number" ? index : map.size)
     } catch (e) {
       if (attempt < 5 && String((e && e.message) || "").includes("90210")) {
         await new Promise((r) => setTimeout(r, 15000))
@@ -815,10 +815,23 @@ async function autoSizeRowEstimate(token, sheetId, row, isTitleRow = false) {
   })
 }
 
+function monthTabInsertIndex(titles, title) {
+  const monthTabs = []
+  titles.forEach((t, i) => { if (/^\d{4}-\d{2}复盘$/.test(t)) monthTabs.push({ t, i }) })
+  if (!monthTabs.length) return titles.length
+  // 倒序：新月份插到比它旧的月份前面；都比它新则放到月度块末尾
+  for (const m of monthTabs) {
+    if (title > m.t) return m.i
+  }
+  return monthTabs[monthTabs.length - 1].i + 1
+}
+
 async function appendMonthGame(token, body) {
   const title = monthTabTitle(body.date)
   const L = layoutFor(LAYOUT)
-  const { sheetId } = await ensureSheet(token, title, initMonthTab)
+  // 新建月度复盘 tab 按月份倒序排列（新月份在前）；已存在则不移动
+  const titles = [...(await listSheets(token)).keys()]
+  const { sheetId } = await ensureSheet(token, title, initMonthTab, monthTabInsertIndex(titles, title))
   const rows = await readValues(token, sheetId, `A1:${colToLetters(L.cols)}${RECORD_READ_LIMIT}`)
   let nextRow = lastDataRow(rows) + 1
   // 布局 G 无表头：空表时从第 1 行开始；非空表在顶部插入 2 行实现倒序（最新在上）

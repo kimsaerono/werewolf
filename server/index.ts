@@ -235,6 +235,16 @@ async function workbookSheets(): Promise<Map<string, string>> {
   return map
 }
 
+function monthTabInsertIndex(titles: string[], title: string): number {
+  const monthTabs: { t: string; i: number }[] = []
+  titles.forEach((t, i) => { if (/^\d{4}-\d{2}复盘$/.test(t)) monthTabs.push({ t, i }) })
+  if (!monthTabs.length) return titles.length
+  for (const m of monthTabs) {
+    if (title > m.t) return m.i
+  }
+  return monthTabs[monthTabs.length - 1].i + 1
+}
+
 /**
  * 确保某标题的 tab 存在；不存在则创建 + 写入表头/配置 + 初始化样式（一次），
  * 返回 { sheetId, created }。
@@ -243,11 +253,13 @@ async function ensureSheetByTitle(
   title: string,
   headerCsv: string,
   initOps: (sheetId: string) => { shortcut: string; input: Record<string, unknown> }[],
+  index?: number,
 ): Promise<{ sheetId: string; created: boolean }> {
   const sheets = await workbookSheets()
   const existing = sheets.get(title)
   if (existing) return { sheetId: existing, created: false }
-  const create = await runLark(["sheets", "+sheet-create", "--url", SPREADSHEET_URL, "--title", title, "--index", String(sheets.size), "--row-count", "5000", "--col-count", "14", "--format", "json"])
+  const idx = typeof index === "number" ? index : sheets.size
+  const create = await runLark(["sheets", "+sheet-create", "--url", SPREADSHEET_URL, "--title", title, "--index", String(idx), "--row-count", "5000", "--col-count", "14", "--format", "json"])
   if (!create.ok) throw new Error(create.error?.message || `创建 tab「${title}」失败`)
   // 创建后重新列工作簿拿新 tab 的 sheet_id（不依赖创建响应结构）
   const after = await workbookSheets()
@@ -264,7 +276,8 @@ async function ensureSheetByTitle(
 /** 确保本月复盘 tab 存在（表头 + 深蓝样式 + 列宽 + 冻结首行） */
 async function ensureMonthTab(date: string): Promise<string> {
   const title = monthTabTitle(date)
-  const r = await ensureSheetByTitle(title, headerRow().map(csvCell).join(","), (sid) => legacyBuildMonthInitOps(sid))
+  const titles = [...(await workbookSheets()).keys()]
+  const r = await ensureSheetByTitle(title, headerRow().map(csvCell).join(","), (sid) => legacyBuildMonthInitOps(sid), monthTabInsertIndex(titles, title))
   return r.sheetId
 }
 
